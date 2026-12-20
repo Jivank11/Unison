@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+:root {
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  color: #14233b;
+  background: #eef3fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  font-weight: 740;
+  letter-spacing: -.04em;
+}
+
+.status-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: radial-gradient(ellipse at 50% 0, #cfe0f8, #f4f7fc 75%);
+}
+
+.status-card {
+  width: min(100%, 30rem);
+  padding: 2rem;
+  border-radius: 1.25rem;
+  background: #ffffff;
+  border: 1px solid #d4e0f0;
+  box-shadow: 0 20px 65px #14284b20;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: #e3edfb;
+  color: #1d5bd6;
+}
+
+.muted {
+  color: #475e7d;
+  margin: 0;
+}
