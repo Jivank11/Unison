@@ -1,8 +1,11 @@
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
+import { authRoutes } from './routes/auth.js'
+import { errorHandler } from './middleware/http.js'
 
-export function createApp({ clientOrigin, trustProxy, readiness } = {}) {
+export function createApp({ clientOrigin, auth, sendReset, trustProxy, onSessionRevoked, readiness } = {}) {
   const app = express()
   app.disable('x-powered-by')
   if (trustProxy) app.set('trust proxy', trustProxy)
@@ -20,9 +23,25 @@ export function createApp({ clientOrigin, trustProxy, readiness } = {}) {
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' })
   })
 
+  if (auth) {
+    app.use('/api', (_request, response, next) => {
+      response.set('Cache-Control', 'no-store')
+      next()
+    })
+    app.use('/api', rateLimit({
+      windowMs: 60_000,
+      limit: 900,
+      keyGenerator: (req) => ipKeyGenerator(req.ip ?? req.socket.remoteAddress ?? 'unknown'),
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: { error: 'Too many requests. Try again shortly.' },
+    }))
+    app.use('/api/auth', authRoutes(auth, sendReset, onSessionRevoked))
+  }
+
   app.use((_request, response) => {
     response.status(404).json({ error: 'Route not found' })
   })
-
+  app.use(errorHandler)
   return app
 }
