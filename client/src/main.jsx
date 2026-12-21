@@ -1,41 +1,84 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Provider, useDispatch, useSelector } from 'react-redux'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { api, getToken, setToken } from './services/api.js'
+import { setUser, store } from './store/index.js'
+import { FeedbackProvider } from './context/feedback.jsx'
+import { Workspace } from './layouts/Workspace.jsx'
+import { AuthPage } from './pages/Auth.jsx'
+import { Empty } from './components/States.jsx'
 import './styles.css'
 
-const apiBase = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+function HomeView() {
+  const user = useSelector((state) => state.account.user)
+  return <section className="page">
+    <h1>Welcome, {user.name}</h1>
+    <div className="card stack">
+      <h2>Workspace shell active</h2>
+      <p className="muted">Signed in as {user.email} ({user.status}). Messaging, teams, meetings, and calendar modules are up next.</p>
+    </div>
+  </section>
+}
 
-function StatusPage() {
-  const [status, setStatus] = useState({ api: 'checking', db: 'checking' })
+function Protected() {
+  const { user, loading } = useSelector((state) => state.account)
+  const location = useLocation()
+  useEffect(() => {
+    if (!loading && !user && location.pathname !== '/') sessionStorage.setItem('unison.return', location.pathname + location.search)
+  }, [loading, user, location.pathname, location.search])
+  if (loading) return <div className="skeleton page" role="status" aria-label="Signing in" />
+  return user ? <Outlet /> : <Navigate to="/login" replace />
+}
+
+function App() {
+  const dispatch = useDispatch()
+  const [sessionError, setSessionError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    Promise.allSettled([
-      fetch(`${apiBase}/api/health`, { signal: controller.signal }).then((res) => (res.ok ? res.json() : Promise.reject())),
-      fetch(`${apiBase}/api/ready`, { signal: controller.signal }).then((res) => (res.ok ? res.json() : Promise.reject())),
-    ]).then(([health, ready]) => {
-      if (controller.signal.aborted) return
-      setStatus({
-        api: health.status === 'fulfilled' && health.value?.status === 'ok' ? 'online' : 'offline',
-        db: ready.status === 'fulfilled' && ready.value?.status === 'ready' ? 'ready' : 'unavailable',
-      })
+    setSessionError(false)
+    const token = getToken()
+    if (!token) dispatch(setUser(null))
+    else api.get('/auth/me', { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted && getToken() === token) dispatch(setUser(data))
+    }).catch((error) => {
+      if (!controller.signal.aborted && getToken() === token && error.response?.status !== 401) setSessionError(true)
     })
-    return () => controller.abort()
-  }, [])
+    const interceptor = api.interceptors.response.use((response) => response, (error) => {
+      if (error.response?.status === 401 && getToken() && error.config?.headers?.Authorization === 'Bearer ' + getToken() && !['/auth/login', '/auth/register'].includes(error.config?.url)) {
+        setToken(null)
+        dispatch(setUser(null))
+      }
+      return Promise.reject(error)
+    })
+    return () => {
+      controller.abort()
+      api.interceptors.response.eject(interceptor)
+    }
+  }, [dispatch, attempt])
 
-  return (
-    <main className="status-shell">
-      <section className="status-card">
-        <div className="flex flex-wrap gap-2">
-          <span className="status-badge">API: {status.api}</span>
-          <span className="status-badge">DB: {status.db}</span>
-        </div>
-        <h1>Unison</h1>
-        <p className="muted">
-          Core API and database foundation active. Authentication, chat, teams, meetings, and calendar modules are up next.
-        </p>
-      </section>
-    </main>
-  )
+  if (sessionError) return <main className="auth-page"><section className="auth-card">
+    <h1>Couldn’t restore your session</h1>
+    <p>Check your connection, then try again.</p>
+    <button className="primary" onClick={() => setAttempt((value) => value + 1)}>Retry connection</button>
+    <button onClick={() => { setToken(null); dispatch(setUser(null)); setSessionError(false) }}>Use another account</button>
+  </section></main>
+
+  return <Routes>
+    {['login', 'register', 'forgot', 'reset'].map((mode) => <Route key={mode} path={mode} element={<AuthPage mode={mode} />} />)}
+    <Route element={<Protected />}><Route element={<Workspace />}>
+      <Route index element={<HomeView />} />
+      <Route path="*" element={<Empty title="Page unavailable" />} />
+    </Route></Route>
+  </Routes>
 }
 
-createRoot(document.getElementById('root')).render(<StatusPage />)
+createRoot(document.getElementById('root')).render(
+  <Provider store={store}>
+    <BrowserRouter>
+      <FeedbackProvider><App /></FeedbackProvider>
+    </BrowserRouter>
+  </Provider>,
+)

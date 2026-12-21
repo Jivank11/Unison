@@ -1,0 +1,94 @@
+import { useEffect, useState } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Home, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import { api, setToken } from '../services/api.js'
+import { setUser } from '../store/index.js'
+import { useFeedback } from '../context/feedback.jsx'
+import { Avatar } from '../components/Avatar.jsx'
+import { MenuDetails } from '../components/MenuDetails.jsx'
+import { WorkspaceError } from '../components/WorkspaceError.jsx'
+
+const destinations = [['/', 'Home', Home]]
+
+export function Workspace() {
+  const user = useSelector((state) => state.account.user)
+  const dispatch = useDispatch()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const act = useFeedback()
+  const [railHidden, setRailHidden] = useState(() => {
+    try { return localStorage.getItem('unison.railHidden') === 'true' } catch { return false }
+  })
+
+  useEffect(() => {
+    const handler = (event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        const menu = document.activeElement?.closest('details[open]')
+        if (menu) { menu.open = false; menu.querySelector('summary')?.focus() }
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+
+  const navigation = (mobile = false) => <nav className={mobile ? 'mobile-links' : 'rail'} aria-label="Workspace"
+    id={mobile ? undefined : 'workspace-rail'} inert={!mobile && railHidden} aria-hidden={!mobile && railHidden ? true : undefined}>
+    {destinations.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/'}
+      className={({ isActive }) => (isActive ? 'active' : undefined)} aria-label={label}
+      onClick={mobile ? (event) => { event.currentTarget.closest('details').open = false } : undefined}>
+      <Icon size={20} />{label}
+    </NavLink>)}
+  </nav>
+
+  async function toggleTheme() {
+    const next = user.theme === 'dark' ? 'light' : 'dark'
+    const response = await act(() => api.patch('/auth/me', { theme: next }))
+    if (response) dispatch(setUser(response.data))
+  }
+
+  async function logout() {
+    if (!await act(() => api.post('/auth/logout'))) return
+    setToken(null)
+    dispatch(setUser(null))
+    navigate('/login')
+  }
+
+  function toggleRail() {
+    const hidden = !railHidden
+    setRailHidden(hidden)
+    try { localStorage.setItem('unison.railHidden', String(hidden)) } catch { /* Keep the current tab usable when storage is unavailable. */ }
+  }
+
+  return <div className="workspace" data-theme={user.theme} data-rail-hidden={railHidden}>
+    <a className="skip" href="#content">Skip to content</a>
+    <header className="topbar">
+      <MenuDetails className="mobile-navigation">
+        <summary aria-label="Open navigation"><Menu size={21} /></summary>
+        {navigation(true)}
+      </MenuDetails>
+      <div className="workspace-brand">
+        <Link to="/" className="wordmark"><img className="unison-mark" src="/unison.svg" width="32" height="32" alt="" /> Unison</Link>
+        <button type="button" className="rail-toggle" aria-controls="workspace-rail" aria-expanded={!railHidden}
+          aria-label={railHidden ? 'Show navigation' : 'Hide navigation'} title={railHidden ? 'Show navigation' : 'Hide navigation'} onClick={toggleRail}>
+          {railHidden ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+      </div>
+      <MenuDetails className="profile">
+        <summary aria-label="Account menu"><Avatar user={user} /><span>{user.name}</span></summary>
+        <div className="profile-menu">
+          <div className="line"><Avatar user={user} /><div><strong>{user.name}</strong><p className="muted">{user.status}</p></div></div>
+          <button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; void toggleTheme() }}>
+            {user.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {user.theme === 'dark' ? 'Light theme' : 'Dark theme'}
+          </button>
+          <button type="button" onClick={logout}>Sign out</button>
+        </div>
+      </MenuDetails>
+    </header>
+    {navigation()}
+    <main id="content" className="content" tabIndex={-1}>
+      <WorkspaceError path={location.pathname}><Outlet /></WorkspaceError>
+    </main>
+  </div>
+}
