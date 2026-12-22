@@ -1,0 +1,545 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useSelector } from 'react-redux'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Info, Italic, MessageCirclePlus, MessagesSquare, Pencil, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, X } from 'lucide-react'
+import { MenuDetails } from '../components/MenuDetails.jsx'
+import { MessageReactions } from '../components/MessageReactions.jsx'
+import { GroupDetails, MessageReceipts } from '../components/ConversationDetails.jsx'
+import { MessageActions } from '../components/MessageActions.jsx'
+import { badgeText } from '../hooks/useUnread.js'
+import { RichMessage } from '../components/RichMessage.jsx'
+import { ChatMenu, ConversationPreferences } from '../components/ChatMenu.jsx'
+import { api } from '../services/api.js'
+import { useLoad } from '../hooks/useLoad.js'
+import { useFeedback } from '../context/feedback.jsx'
+import { useEvent, usePresence, useSocket } from '../context/realtime.jsx'
+import { Avatar } from '../components/Avatar.jsx'
+import { Empty, LoadState } from '../components/States.jsx'
+import { People } from '../components/People.jsx'
+
+const emojis = ['👍', '❤️', '😂', '🎉', '👀']
+const reactions = [...emojis, '🔥', '🙌', '😢', '👏']
+
+function containsPoint(row, x, y) {
+  const { left, top, right, bottom } = row.getBoundingClientRect()
+  return x >= left && x < right && y >= top && y < bottom
+}
+
+const dateKey = (value) => new Date(value).toDateString()
+const dateLabel = (value) => {
+  const today = new Date()
+  if (dateKey(value) === dateKey(today)) return 'Today'
+  today.setDate(today.getDate() - 1)
+  return dateKey(value) === dateKey(today) ? 'Yesterday' : new Date(value).toLocaleDateString(undefined, { dateStyle: 'long' })
+}
+const time = (value) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+
+export const conversationTitle = (conversation, user) =>
+  conversation.title || conversation.members.filter((member) => member?._id !== user).map((member) => member?.name).join(', ') || 'Conversation'
+
+const desktopHeader = () => window.matchMedia('(min-width: 701px)')
+function subscribeToDesktopHeader(change) {
+  const media = desktopHeader()
+  media.addEventListener('change', change)
+  return () => media.removeEventListener('change', change)
+}
+
+export function Chat() {
+  const { conversationId } = useParams()
+  const user = useSelector((state) => state.account.user)
+  const navigate = useNavigate()
+  const act = useFeedback()
+  const [view, setView] = useState('active')
+  const conversations = useLoad('/conversations?view=' + view)
+  const detail = useLoad(conversationId ? '/conversations/' + conversationId : null)
+  const [creating, setCreating] = useState(false)
+  const [members, setMembers] = useState([])
+  const [search, setSearch] = useState('')
+  const list = conversations.data || []
+  const summary = list.find((item) => item._id === conversationId)
+  const current = detail.data ? { ...summary, ...detail.data, unread: summary?.unread } : summary
+  const matched = list.filter((item) => conversationTitle(item, user.id).toLowerCase().includes(search.trim().toLowerCase()))
+
+  useEvent('connect', conversations.reload)
+  useEvent('conversation', (event) => {
+    conversations.reload()
+    detail.reload()
+    if (event.id === conversationId && (event.removed || event.clearedAt)) navigate('/')
+  })
+  useEvent('message', conversations.reload)
+  useEvent('read', (event) => {
+    conversations.reload()
+    if (event.id === conversationId) detail.reload()
+  })
+
+  return <div className={'inbox' + (conversationId ? ' inbox-selected' : '')}>
+    <aside className="inbox-list">
+      <div className="line split"><h1>Chat</h1><button type="button" aria-label="New conversation" onClick={() => setCreating(!creating)}><Plus size={20} /></button></div>
+      <input type="search" placeholder="Filter conversations" aria-label="Filter conversations" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <div className="chat-filters" aria-label="Conversation filters">
+        {Object.entries({ active: 'Chats', pinned: 'Pinned', archived: 'Archived' }).map(([key, label]) =>
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+      </div>
+      {creating && <form className="stack card" onSubmit={async (event) => {
+        event.preventDefault()
+        const title = new FormData(event.currentTarget).get('title').trim()
+        const response = await act(() => api.post('/conversations', { title: title || undefined, members }))
+        if (!response) return
+        setView('active')
+        setCreating(false)
+        setMembers([])
+        conversations.reload()
+        navigate('/chat/' + response.data._id)
+      }}>
+        <label>Group name <input name="title" maxLength={100} placeholder="Optional for direct messages" /></label>
+        <People selected={members} onChange={setMembers} />
+        <button className="primary" disabled={!members.length}>Start conversation</button>
+      </form>}
+      <LoadState result={conversations} />
+      <div className="conversation-list">
+        {matched.map((item) => <div className={item.unread ? 'chat-row unread-chat' : 'chat-row'} key={item._id}>
+          <Link aria-current={item._id === conversationId ? 'page' : undefined} to={'/chat/' + item._id}>
+            {item.kind === 'group'
+              ? <Avatar user={{ name: item.title }} />
+              : <Avatar user={item.members.find((member) => member?._id !== user.id)} presence />}
+            <span className="conversation-copy">
+              <span>{conversationTitle(item, user.id)}</span>
+              {item.latest && <small>{item.latest.body}</small>}
+            </span>
+            {item.latest && <time dateTime={item.latest.createdAt}>{new Date(item.latest.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>}
+            {item.pinned && <Pin size={14} aria-label="Pinned chat" />}
+            {item.unread > 0 && <strong className="pill" aria-label={item.unread + ' unread'}>{badgeText(item.unread)}</strong>}
+          </Link>
+          <ChatMenu conversation={item} reload={conversations.reload}
+            onMembers={item.kind === 'group' ? () => navigate('/chat/' + item._id, { state: { members: true } }) : undefined} />
+        </div>)}
+      </div>
+      {!conversations.loading && !matched.length && <p className="muted">{search ? 'No matching conversations' : view === 'archived' ? 'No archived conversations' : view === 'pinned' ? 'No pinned conversations' : 'No conversations yet'}</p>}
+    </aside>
+    {conversationId
+      ? <Thread key={conversationId} id={conversationId} current={current} user={user} refresh={() => { conversations.reload(); detail.reload() }} />
+      : <div className="thread-welcome">
+        <MessagesSquare size={40} />
+        <Empty title="Your conversations">Select a conversation or start a new one.</Empty>
+        <button type="button" className="primary" onClick={() => setCreating(true)}><MessageCirclePlus size={18} /> New conversation</button>
+      </div>}
+  </div>
+}
+
+function Thread({ id, current, user, refresh }) {
+  const result = useLoad('/conversations/' + id + '/messages')
+  const act = useFeedback()
+  const navigate = useNavigate()
+  const socket = useSocket()
+  const scroller = useRef(null)
+  const read = useRef(null)
+  const editor = useRef(null)
+  const [older, setOlder] = useState([])
+  const [more, setMore] = useState(null)
+  const [body, setBody] = useState('')
+  const [edit, setEdit] = useState(null)
+  const [atBottom, setAtBottom] = useState(true)
+  const [firstUnread, setFirstUnread] = useState(null)
+  const initialRead = useRef(false)
+  const location = useLocation()
+  const [information, setInformation] = useState(Boolean(location.state?.members))
+  const [receipt, setReceipt] = useState(null)
+  const [dismissedReactions, setDismissedReactions] = useState(() => new Map())
+
+  useLayoutEffect(() => {
+    if (!dismissedReactions.size) return
+    function trackPointer({ pointerType, clientX, clientY }) {
+      if (pointerType !== 'mouse') return
+      const next = new Map(dismissedReactions)
+      for (const [messageId, { row, x, y, startedOutside }] of dismissedReactions) {
+        if (!row?.isConnected || ((x !== clientX || y !== clientY) &&
+          (startedOutside || !containsPoint(row, clientX, clientY)))) next.delete(messageId)
+      }
+      if (next.size !== dismissedReactions.size) setDismissedReactions(next)
+    }
+    document.addEventListener('pointermove', trackPointer, true)
+    return () => document.removeEventListener('pointermove', trackPointer, true)
+  }, [dismissedReactions])
+
+  useEffect(() => {
+    if (location.state?.members) setInformation(true)
+  }, [location.key, location.state])
+
+  const group = current?.kind === 'group'
+  const viewMembers = group ? () => setInformation(true) : undefined
+  const clear = () => navigate('/')
+  const [forwarding, setForwarding] = useState(null)
+  const destinations = useLoad(forwarding ? '/conversations' : null)
+
+  function insert(prefix, suffix = '') {
+    const start = editor.current.selectionStart
+    const end = editor.current.selectionEnd
+    const value = (body.slice(0, start) + prefix + body.slice(start, end) + suffix + body.slice(end)).slice(0, 4000)
+    setBody(value)
+    editor.current.focus()
+    requestAnimationFrame(() => editor.current?.setSelectionRange(start + prefix.length, end + prefix.length))
+  }
+
+  const [sending, setSending] = useState(false)
+  const [reply, setReply] = useState(null)
+  const [typing, setTyping] = useState({})
+  const typingTimers = useRef(new Map())
+  const typingSent = useRef(0)
+  const [pinnedOnly, setPinnedOnly] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [term, setTerm] = useState('')
+  const searchResults = useLoad(searchOpen && term ? '/conversations/' + id + '/search?q=' + encodeURIComponent(term) : null)
+  const cutoff = Date.parse(current?.clearedAt) || 0
+  const recent = result.data?.messages
+  const messages = useMemo(
+    () => [...new Map([...older, ...(recent || [])].filter((message) => !message.deletedAt && Date.parse(message.createdAt) > cutoff).map((message) => [message._id, message])).values()],
+    [older, recent, cutoff],
+  )
+  const byId = useMemo(() => new Map(messages.map((message) => [message._id, message])), [messages])
+  const last = messages.at(-1)?._id
+  const title = current ? conversationTitle(current, user.id) : 'Conversation'
+  const partner = current?.kind === 'direct' && current.members.find((member) => member?._id !== user.id)
+  const desktop = useSyncExternalStore(subscribeToDesktopHeader, () => desktopHeader().matches)
+  const headerProfile = group ? { name: title } : partner
+  const online = usePresence(partner?._id)
+  const typist = Object.values(typing).at(-1)
+  const typingName = current?.members.find((member) => member?._id === typist)?.name || 'Someone'
+
+  function clearTyping(source) {
+    clearTimeout(typingTimers.current.get(source))
+    typingTimers.current.delete(source)
+    setTyping((previous) => {
+      const next = { ...previous }
+      delete next[source]
+      return next
+    })
+  }
+
+  useEvent('connect', result.reload)
+  useEvent('message', (payload) => {
+    if (payload.id !== id) return
+    result.reload()
+    if (payload.author) {
+      for (const [source, member] of Object.entries(typing)) {
+        if (member === payload.author) clearTyping(source)
+      }
+    }
+  })
+  useEvent('typing', (payload) => {
+    if (payload.id !== id || payload.user === user.id) return
+    const source = payload.source || payload.user
+    clearTimeout(typingTimers.current.get(source))
+    if (payload.active === false) return clearTyping(source)
+    setTyping((previous) => ({ ...previous, [source]: payload.user }))
+    typingTimers.current.set(source, setTimeout(() => clearTyping(source), 2100))
+  })
+  useEvent('disconnect', () => {
+    for (const timer of typingTimers.current.values()) clearTimeout(timer)
+    typingTimers.current.clear()
+    setTyping({})
+    typingSent.current = 0
+  })
+  useEffect(() => () => {
+    for (const timer of typingTimers.current.values()) clearTimeout(timer)
+    typingTimers.current.clear()
+    if (socket?.connected && typingSent.current) socket.emit('typing:stop')
+  }, [socket])
+
+  function sendTyping(value) {
+    if (!socket?.connected) return
+    if (!value.trim()) {
+      if (typingSent.current) socket.emit('typing:stop')
+      typingSent.current = 0
+    } else if (Date.now() - typingSent.current >= 750) {
+      typingSent.current = Date.now()
+      socket.volatile.emit('typing', id)
+    }
+  }
+
+  const readAt = current?.reads?.[user.id]
+  const conversationReady = Boolean(current)
+
+  useEffect(() => {
+    const input = editor.current
+    if (!input) return
+    const resize = () => {
+      input.style.height = 'auto'
+      input.style.height = input.scrollHeight + 'px'
+    }
+    resize()
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [body])
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    const thread = scroller.current?.closest('.thread')
+    if (!viewport || !thread) return
+    const resize = () => thread.style.setProperty('--visible-height', viewport.height + 'px')
+    resize()
+    viewport.addEventListener('resize', resize)
+    return () => viewport.removeEventListener('resize', resize)
+  }, [])
+
+  const [readingWindow, setReadingWindow] = useState(() => document.visibilityState === 'visible' && document.hasFocus())
+  useEffect(() => {
+    const update = () => setReadingWindow(document.visibilityState === 'visible' && document.hasFocus())
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('focus', update)
+    window.addEventListener('blur', update)
+    return () => {
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('focus', update)
+      window.removeEventListener('blur', update)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!current || !recent || initialRead.current) return
+    initialRead.current = true
+    setFirstUnread(recent.find((message) => !message.deletedAt && message.author?._id !== user.id &&
+      (!readAt || message.createdAt > readAt))?._id)
+  }, [current, readAt, recent, user.id])
+
+  useEffect(() => {
+    if (last && atBottom && !pinnedOnly && !searchOpen) {
+      scroller.current.scrollTop = scroller.current.scrollHeight
+    }
+  }, [atBottom, last, pinnedOnly, searchOpen])
+
+  useEffect(() => {
+    if (!last || !conversationReady || !atBottom || !readingWindow || pinnedOnly || searchOpen ||
+      read.current === last || !document.hasFocus() || document.visibilityState !== 'visible') return
+    const controller = new AbortController()
+    api.put('/conversations/' + id + '/read', { message: last }, { signal: controller.signal })
+      .then(() => { read.current = last }).catch(() => {})
+    return () => controller.abort()
+  }, [id, last, conversationReady, atBottom, readingWindow, pinnedOnly, searchOpen, result.version])
+
+  async function modify(message, fields) {
+    const response = await act(() => api.patch('/conversations/' + id + '/messages/' + message._id, fields))
+    if (!response) return false
+    setOlder((items) => items.map((item) => item._id === message._id ? response.data : item))
+    result.reload()
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    const trimmed = body.trim()
+    if (sending || !trimmed) return
+    setSending(true)
+    try {
+      if (edit) {
+        if (await modify(edit, { body: trimmed }) === false) return
+      } else {
+        const sent = await act(() => api.post('/conversations/' + id + '/messages', { body: trimmed, replyTo: reply?._id }))
+        if (!sent) return
+      }
+      sendTyping('')
+      setBody('')
+      setReply(null)
+      setEdit(null)
+      result.reload()
+    } finally {
+      setSending(false)
+    }
+  }
+
+  function fromMenu(event, action) {
+    const menu = event.currentTarget.closest('details')
+    menu.open = false
+    menu.querySelector('summary')?.focus()
+    action()
+  }
+
+  return <section className="thread">
+    {receipt && <MessageReceipts conversation={id} message={receipt} close={() => setReceipt(null)} />}
+    {information && group && <GroupDetails group={current} user={user} close={() => setInformation(false)} reload={refresh} />}
+    <header className="thread-header line split">
+      <div className="thread-identity">
+        <Link className="back-list" aria-label="All conversations" to="/"><ArrowLeft size={20} /></Link>
+        {desktop ? headerProfile && <span className="desktop-thread-avatar"><Avatar user={headerProfile} /></span>
+          : partner && <span className="thread-avatar"><Avatar user={partner} /></span>}
+        <div className="thread-name">
+          <h2>{group ? <button className="group-title" type="button" onClick={viewMembers}>{title}</button> : title}</h2>
+          {group && !typist && <button type="button" className="group-count muted" onClick={viewMembers}>{current.members.filter(Boolean).length} members</button>}
+          {(partner || typist) && <p className="muted chat-presence" role="status" title={partner?.status}>
+            {typist
+              ? <>{partner ? 'Typing' : typingName + ' is typing'}<span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span className="sr-only">...</span></>
+              : <>{online !== null && <span aria-hidden="true" className={'presence-dot' + (online ? ' online' : '')} />}
+                {online === null ? 'Connecting' : online ? 'Online' : 'Offline'}
+                {online && partner?.status !== 'Available' && ' · ' + partner.status}
+                {partner?.statusMessage && ' · ' + partner.statusMessage}</>}
+          </p>}
+        </div>
+      </div>
+      <div className="line desktop-thread-actions">
+        <button type="button" aria-pressed={searchOpen} aria-label="Search conversation" onClick={() => setSearchOpen(!searchOpen)}><Search size={18} /></button>
+        {current && <ChatMenu conversation={current} reload={refresh} onMembers={viewMembers} onClear={clear} />}
+        <button type="button" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(!pinnedOnly)}>{pinnedOnly ? 'All messages' : 'Pinned'}</button>
+      </div>
+      <MenuDetails className="mobile-thread-menu">
+        <summary aria-label="Conversation options"><Ellipsis size={22} /></summary>
+        <div className="mobile-panel">
+          <button type="button" onClick={(event) => fromMenu(event, () => setSearchOpen(!searchOpen))}><Search size={17} />Search messages</button>
+          <button type="button" onClick={(event) => fromMenu(event, () => setPinnedOnly(!pinnedOnly))}><Pin size={17} />{pinnedOnly ? 'All messages' : 'View pinned messages'}</button>
+          {current && <>
+            <button type="button" onClick={(event) => fromMenu(event, () => setInformation(!information))}><Info size={17} />Conversation information</button>
+            <ConversationPreferences conversation={current} reload={refresh} onMembers={viewMembers} onClear={clear} />
+          </>}
+        </div>
+      </MenuDetails>
+    </header>
+    <div className="message-list" ref={scroller} aria-label="Messages" onScroll={(event) => {
+      const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+      setAtBottom(scrollHeight - scrollTop - clientHeight < 48)
+    }}>
+      {information && !group && <section className="card stack">
+        <div className="line split"><strong>Conversation information</strong><button type="button" aria-label="Close information" onClick={() => setInformation(false)}><X size={16} /></button></div>
+        <p>{current?.members.filter(Boolean).map((member) => member.name).join(', ')}</p>
+      </section>}
+      {searchOpen && <section className="card stack chat-search">
+        <form role="search" className="line" onSubmit={(event) => {
+          event.preventDefault()
+          setTerm(new FormData(event.currentTarget).get('term').trim())
+        }}>
+          <input name="term" type="search" aria-label="Find messages in this conversation" placeholder="Find messages" maxLength={100} />
+          <button>Find</button>
+        </form>
+        <LoadState result={searchResults} />
+        {searchResults.data?.length === 0 && <p className="muted">No matching messages</p>}
+        {searchResults.data?.map((message) => <article className="stack" key={message._id}>
+          <strong>{message.author?.name} · {time(message.createdAt)}</strong>
+          <p><RichMessage text={message.body} /></p>
+        </article>)}
+      </section>}
+      <LoadState result={result} />
+      {messages.length > 0 && (more ?? result.data?.more) && <button type="button" onClick={async () => {
+        const response = await act(() => api.get('/conversations/' + id + '/messages?before=' + messages[0]._id))
+        if (response) {
+          const panel = scroller.current
+          const height = panel.scrollHeight
+          const top = panel.scrollTop
+          setOlder([...response.data.messages, ...older])
+          requestAnimationFrame(() => { panel.scrollTop = top + panel.scrollHeight - height })
+          setMore(response.data.more)
+        }
+      }}>Load earlier messages</button>}
+      {result.data && messages.length === 0 && <Empty title="No messages yet">Start the conversation below.</Empty>}
+      {messages.filter((message) => !pinnedOnly || message.pinned).map((message, index, visible) => {
+        const previous = visible[index - 1]
+        const dayChanged = dateKey(previous?.createdAt) !== dateKey(message.createdAt)
+        const grouped = previous && !message.editedAt && !message.pinned && !message.forwarded && !dayChanged &&
+          previous.author?._id === message.author?._id &&
+          Date.parse(message.createdAt) - Date.parse(previous.createdAt) < 300000 && message._id !== firstUnread
+        const original = byId.get(message.replyTo)
+        const own = message.author?._id === user.id
+        const reactionDismissed = dismissedReactions.has(message._id)
+        const restoreReactionTools = () => {
+          if (!reactionDismissed) return
+          setDismissedReactions((map) => {
+            const next = new Map(map)
+            next.delete(message._id)
+            return next
+          })
+        }
+        const react = (emoji, row, event) => {
+          const { clientX: x, clientY: y, detail } = event
+          setDismissedReactions((map) => new Map(map).set(message._id, {
+            row, x, y, startedOutside: Boolean(detail && row && !containsPoint(row, x, y)),
+          }))
+          row?.focus({ preventScroll: true })
+          void modify(message, { emoji })
+        }
+        const showAuthor = !own && current?.kind !== 'direct'
+        const receipts = (current?.receiptMarks || []).filter((date) => date >= message.createdAt).length
+        const messageText = message.deletedAt ? 'Message deleted' : message.body
+        const delivery = <span className="message-delivery">
+          <time dateTime={message.createdAt} title={time(message.createdAt)}>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>
+          {own && !message.deletedAt && (receipts && current?.kind !== 'direct'
+            ? <button className="receipt-control message-seen" type="button" onClick={() => setReceipt(message._id)}>Seen by {receipts}</button>
+            : <span className={receipts ? 'message-seen' : undefined}>{receipts ? 'Seen' : 'Sent'}</span>)}
+        </span>
+        return <div key={message._id}>
+          {dayChanged && <div className="thread-divider">{dateLabel(message.createdAt)}</div>}
+          {message._id === firstUnread && <div className="thread-divider unread-divider">Unread messages</div>}
+          <article className={'message ' + (own ? 'sent-message' : 'received-message') + (grouped ? ' grouped-message' : '')}
+            tabIndex={-1} data-reaction-dismissed={reactionDismissed || undefined}
+            onPointerDown={(event) => { if (event.pointerType !== 'mouse') restoreReactionTools() }}
+            onFocus={(event) => {
+              if (event.target.closest('.message-tools') && event.target.matches(':focus-visible')) restoreReactionTools()
+            }}>
+            {showAuthor && <div className="message-avatar">{!grouped && <Avatar user={message.author} />}</div>}
+            <div className="message-main">
+              <div className="line message-meta">
+                {showAuthor && !grouped && <strong>{message.author?.name || 'Former member'}</strong>}
+                {message.editedAt && <span>Edited</span>}
+                {message.pinned && <span>Pinned</span>}
+                {message.forwarded && <span>Forwarded</span>}
+              </div>
+              {message.replyTo && <blockquote>{original?.body ? <RichMessage text={original.body.slice(0, 120)} /> : 'Earlier message'}</blockquote>}
+              <p className={message.deletedAt ? 'muted' : ''}><span><RichMessage text={messageText} /></span>{delivery}</p>
+              {!message.deletedAt && <MessageActions emojis={reactions} react={react} actions={[
+                ['Reply', Reply, () => { setEdit(null); setReply(message); editor.current.focus() }],
+                message.body && ['Forward', Forward, () => setForwarding(message)],
+                message.body && ['Copy message', Copy, () => void act(() => navigator.clipboard.writeText(message.body), 'Message copied')],
+                [message.pinned ? 'Unpin' : 'Pin', message.pinned ? PinOff : Pin, () => modify(message, { pinned: !message.pinned })],
+                message.author?._id === user.id && ['Edit', Pencil, () => { setEdit(message); setReply(null); setBody(message.body); editor.current.focus() }],
+                message.author?._id === user.id && ['Delete', Trash2, () => { if (window.confirm('Delete this message?')) void modify(message, { remove: true }) }],
+              ]} />}
+              {!message.deletedAt && <MessageReactions emojis={reactions} reactions={message.reactions}
+                members={current?.members} user={user.id} react={react} />}
+            </div>
+          </article>
+        </div>
+      })}
+    </div>
+    {!atBottom && !pinnedOnly && <button className="jump-bottom" type="button" onClick={() => setAtBottom(true)}><ArrowDown size={16} /> Latest messages</button>}
+    <form className="composer stack" onSubmit={submit}>
+      {forwarding && <div className="line">
+        <label>Forward to
+          <select defaultValue="" onChange={async (event) => {
+            if (!event.target.value) return
+            const target = event.target.value
+            if (await act(() => api.post('/conversations/' + target + '/forward', { source: id, message: forwarding._id }), 'Message forwarded')) setForwarding(null)
+          }}>
+            <option value="" disabled>Choose conversation</option>
+            {destinations.data?.map((item) => <option key={item._id} value={item._id}>{conversationTitle(item, user.id)}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => setForwarding(null)}>Cancel forward</button>
+      </div>}
+      {(reply || edit) && <div className="line split">
+        <span>{edit ? 'Editing message' : 'Replying to ' + (reply.author?.name || 'a message')}</span>
+        <button type="button" onClick={() => { setReply(null); if (edit) setBody(''); setEdit(null) }}>Cancel</button>
+      </div>}
+      <div className="composer-grid">
+        <div className="composer-row">
+          <div className="composer-editor">
+            <textarea ref={editor} aria-label="Message" aria-keyshortcuts="Enter Shift+Enter"
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  event.currentTarget.form.requestSubmit()
+                }
+              }}
+              rows={1} value={body} maxLength={4000} placeholder="Write a message..."
+              onChange={(event) => { setBody(event.target.value); sendTyping(event.target.value) }} />
+          </div>
+          <button className="composer-send" aria-label={edit ? 'Save message' : 'Send message'} disabled={sending || !body.trim()}><Send size={16} /></button>
+        </div>
+        <div className="composer-controls" role="group" aria-label="Composer tools">
+          <button type="button" title="Bold" aria-label="Bold" onClick={() => insert('**', '**')}><Bold size={16} /></button>
+          <button type="button" title="Italic" aria-label="Italic" onClick={() => insert('_', '_')}><Italic size={16} /></button>
+          <button type="button" title="Code" aria-label="Code" onClick={() => insert('`', '`')}><Code size={16} /></button>
+          <MenuDetails className="emoji-picker">
+            <summary title="Insert emoji" aria-label="Insert emoji"><Smile size={17} /></summary>
+            <div className="line">{reactions.map((emoji) =>
+              <button key={emoji} type="button" aria-label={'Insert ' + emoji} onClick={(event) => { event.currentTarget.closest('details').open = false; insert(emoji) }}>{emoji}</button>)}</div>
+          </MenuDetails>
+        </div>
+      </div>
+    </form>
+  </section>
+}

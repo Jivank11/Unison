@@ -8,19 +8,9 @@ import { FeedbackProvider } from './context/feedback.jsx'
 import { RealtimeProvider } from './context/realtime.jsx'
 import { Workspace } from './layouts/Workspace.jsx'
 import { AuthPage } from './pages/Auth.jsx'
+import { Chat } from './pages/Chat.jsx'
 import { Empty } from './components/States.jsx'
 import './styles.css'
-
-function HomeView() {
-  const user = useSelector((state) => state.account.user)
-  return <section className="page">
-    <h1>Welcome, {user.name}</h1>
-    <div className="card stack">
-      <h2>Workspace shell active</h2>
-      <p className="muted">Signed in as {user.email} ({user.status}). Messaging, teams, meetings, and calendar modules are up next.</p>
-    </div>
-  </section>
-}
 
 function Protected() {
   const { user, loading } = useSelector((state) => state.account)
@@ -70,7 +60,8 @@ function App() {
   return <Routes>
     {['login', 'register', 'forgot', 'reset'].map((mode) => <Route key={mode} path={mode} element={<AuthPage mode={mode} />} />)}
     <Route element={<Protected />}><Route element={<RealtimeProvider><Workspace /></RealtimeProvider>}>
-      <Route index element={<HomeView />} />
+      <Route index element={<Chat />} />
+      <Route path="chat/:conversationId" element={<Chat />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>
   </Routes>

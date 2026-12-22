@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Home, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import { Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
 import { useConnection } from '../context/realtime.jsx'
 import { useFeedback } from '../context/feedback.jsx'
+import { badgeText, useUnread } from '../hooks/useUnread.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { WorkspaceError } from '../components/WorkspaceError.jsx'
 
-const destinations = [['/', 'Home', Home]]
+const destinations = [['/', 'Chat', MessagesSquare]]
 
 export function Workspace() {
   const user = useSelector((state) => state.account.user)
@@ -19,6 +20,9 @@ export function Workspace() {
   const location = useLocation()
   const act = useFeedback()
   const connection = useConnection()
+  const unread = useUnread()
+  const counts = { Chat: unread?.chat }
+  const menuCount = unread?.total || 0
   const [railHidden, setRailHidden] = useState(() => {
     try { return localStorage.getItem('unison.railHidden') === 'true' } catch { return false }
   })
@@ -37,9 +41,10 @@ export function Workspace() {
   const navigation = (mobile = false) => <nav className={mobile ? 'mobile-links' : 'rail'} aria-label="Workspace"
     id={mobile ? undefined : 'workspace-rail'} inert={!mobile && railHidden} aria-hidden={!mobile && railHidden ? true : undefined}>
     {destinations.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/'}
-      className={({ isActive }) => (isActive ? 'active' : undefined)} aria-label={label}
+      className={({ isActive }) => isActive || (label === 'Chat' && location.pathname.startsWith('/chat/')) ? 'active' : undefined}
+      aria-label={label} aria-description={counts[label] > 0 ? counts[label] + ' unread' : undefined}
       onClick={mobile ? (event) => { event.currentTarget.closest('details').open = false } : undefined}>
-      <Icon size={20} />{label}
+      <Icon size={20} />{label}{counts[label] > 0 && <span className="rail-count" aria-hidden="true">{badgeText(counts[label])}</span>}
     </NavLink>)}
   </nav>
 
@@ -66,7 +71,9 @@ export function Workspace() {
     <a className="skip" href="#content">Skip to content</a>
     <header className="topbar">
       <MenuDetails className="mobile-navigation">
-        <summary aria-label="Open navigation"><Menu size={21} /></summary>
+        <summary aria-label="Open navigation" aria-description={menuCount ? menuCount + ' unread' : undefined}>
+          <Menu size={21} />{menuCount > 0 && <span className="rail-count" aria-hidden="true">{badgeText(menuCount)}</span>}
+        </summary>
         {navigation(true)}
       </MenuDetails>
       <div className="workspace-brand">
@@ -74,6 +81,7 @@ export function Workspace() {
         <button type="button" className="rail-toggle" aria-controls="workspace-rail" aria-expanded={!railHidden}
           aria-label={railHidden ? 'Show navigation' : 'Hide navigation'} title={railHidden ? 'Show navigation' : 'Hide navigation'} onClick={toggleRail}>
           {railHidden ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          {railHidden && menuCount > 0 && <span className="rail-count" aria-hidden="true">{badgeText(menuCount)}</span>}
         </button>
       </div>
       <MenuDetails className="profile">
