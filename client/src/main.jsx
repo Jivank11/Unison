@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { api, getToken, setToken } from './services/api.js'
 import { setUser, store } from './store/index.js'
 import { FeedbackProvider } from './context/feedback.jsx'
+import { RealtimeProvider } from './context/realtime.jsx'
 import { Workspace } from './layouts/Workspace.jsx'
 import { AuthPage } from './pages/Auth.jsx'
 import { Empty } from './components/States.jsx'
@@ -68,7 +69,7 @@ function App() {
 
   return <Routes>
     {['login', 'register', 'forgot', 'reset'].map((mode) => <Route key={mode} path={mode} element={<AuthPage mode={mode} />} />)}
-    <Route element={<Protected />}><Route element={<Workspace />}>
+    <Route element={<Protected />}><Route element={<RealtimeProvider><Workspace /></RealtimeProvider>}>
       <Route index element={<HomeView />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>

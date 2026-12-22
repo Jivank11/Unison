@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Home, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
+import { useConnection } from '../context/realtime.jsx'
 import { useFeedback } from '../context/feedback.jsx'
 import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
@@ -17,6 +18,7 @@ export function Workspace() {
   const navigate = useNavigate()
   const location = useLocation()
   const act = useFeedback()
+  const connection = useConnection()
   const [railHidden, setRailHidden] = useState(() => {
     try { return localStorage.getItem('unison.railHidden') === 'true' } catch { return false }
   })
@@ -75,9 +77,9 @@ export function Workspace() {
         </button>
       </div>
       <MenuDetails className="profile">
-        <summary aria-label="Account menu"><Avatar user={user} /><span>{user.name}</span></summary>
+        <summary aria-label="Account menu"><Avatar user={user} presence /><span>{user.name}</span></summary>
         <div className="profile-menu">
-          <div className="line"><Avatar user={user} /><div><strong>{user.name}</strong><p className="muted">{user.status}</p></div></div>
+          <div className="line"><Avatar user={user} presence /><div><strong>{user.name}</strong><p className="muted">{user.status}</p></div></div>
           <button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; void toggleTheme() }}>
             {user.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             {user.theme === 'dark' ? 'Light theme' : 'Dark theme'}
@@ -88,6 +90,10 @@ export function Workspace() {
     </header>
     {navigation()}
     <main id="content" className="content" tabIndex={-1}>
+      {['offline', 'reconnecting', 'unavailable'].includes(connection?.state) && <div className="connection-banner line split" role="status">
+        <span>{connection.state === 'offline' ? 'You’re offline. Drafts stay open in this tab.' : 'Live updates are reconnecting.'}</span>
+        {connection.state === 'unavailable' && <button type="button" onClick={connection.reconnect}>Retry live connection</button>}
+      </div>}
       <WorkspaceError path={location.pathname}><Outlet /></WorkspaceError>
     </main>
   </div>

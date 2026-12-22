@@ -1,7 +1,9 @@
+import { createServer } from 'node:http'
 import mongoose from 'mongoose'
 import { createApp } from './app.js'
 import { createAuth } from './services/auth.js'
 import { createMailer } from './services/mail.js'
+import { createRealtime } from './sockets/index.js'
 
 const port = Number(process.env.PORT ?? 4000)
 const clientOrigin = process.env.CLIENT_ORIGIN ?? 'http://localhost:5173'
@@ -18,12 +20,17 @@ const mail = createMailer({
 
 await mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/unison')
 
+const events = createRealtime({ auth, origin: clientOrigin })
 const app = createApp({
   readiness: async () => mongoose.connection.readyState === 1,
   clientOrigin,
   auth,
   sendReset: mail?.reset,
+  onSessionRevoked: events.disconnect,
   trustProxy: Number(process.env.TRUST_PROXY ?? 0),
 })
 
-app.listen(port, host, () => console.log('Unison API listening on port %d', port))
+const server = createServer(app)
+events.attach(server)
+
+server.listen(port, host, () => console.log('Unison API listening on port %d', port))
