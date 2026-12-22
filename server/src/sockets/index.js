@@ -1,4 +1,6 @@
 import { Server } from 'socket.io'
+import { id } from '../middleware/http.js'
+import { conversationAccess, conversationAudience } from '../services/access.js'
 
 const room = (user) => 'user:' + user
 
@@ -52,8 +54,33 @@ export function createRealtime({ auth, origin }) {
           }
         })
 
+        let lastTyping = 0
+        let typing = null
+        let sequence = 0
+        const stopTyping = () => {
+          sequence++
+          if (!typing) return
+          events.publish(typing.audience, 'typing', { id: typing.id, user, source: socket.id, active: false })
+          typing = null
+        }
+        socket.on('typing:stop', stopTyping)
+        socket.on('typing', async (conversationId) => {
+          if (!id.safeParse(conversationId).success || Date.now() - lastTyping < 700) return
+          lastTyping = Date.now()
+          const request = ++sequence
+          try {
+            const conversation = await conversationAccess(conversationId, user)
+            const audience = conversationAudience(conversation)
+            if (!socket.connected || request !== sequence) return
+            if (typing?.id && typing.id !== conversation.id) stopTyping()
+            typing = { audience, id: conversation.id }
+            events.publish(audience, 'typing', { id: conversation.id, user, source: socket.id, active: true })
+          } catch { /* Ignore inaccessible conversations. */ }
+        })
+
         socket.on('disconnect', () => {
           clearTimeout(expiry)
+          stopTyping()
           const remaining = (presence.get(user) ?? 1) - 1
           if (remaining) presence.set(user, remaining)
           else {

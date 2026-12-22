@@ -3,6 +3,7 @@ import mongoose from 'mongoose'
 import { createApp } from './app.js'
 import { createAuth } from './services/auth.js'
 import { createMailer } from './services/mail.js'
+import { workspaceRoutes } from './routes/index.js'
 import { createRealtime } from './sockets/index.js'
 
 const port = Number(process.env.PORT ?? 4000)
@@ -26,6 +27,7 @@ const app = createApp({
   clientOrigin,
   auth,
   sendReset: mail?.reset,
+  workspace: workspaceRoutes(events),
   onSessionRevoked: events.disconnect,
   trustProxy: Number(process.env.TRUST_PROXY ?? 0),
 })

@@ -1,0 +1,358 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { Conversation, Message, User } from '../models/index.js'
+import { HttpError, id, parse, text } from '../middleware/http.js'
+import { activeUsers, cardFields, clearedAt, conversationAccess, conversationAudience, conversationFilter, includes, same, searchTerm, visibleHistory } from '../services/access.js'
+import { unreadByConversation } from '../services/unread.js'
+
+const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🙌', '😢', '👏']
+const shape = (query) => query.populate('author', cardFields)
+
+export function chatRoutes(events) {
+  const router = Router()
+
+  router.get('/people', async (req, res) => {
+    const pattern = searchTerm(req.query.q)
+    const users = await User.find({
+      disabled: false,
+      _id: { $ne: req.user.id },
+      ...(pattern && { $or: [{ name: { $regex: pattern, $options: 'i' } }, { email: { $regex: pattern, $options: 'i' } }] }),
+    }).select(cardFields).sort('name').limit(50)
+    res.json(users.map((user) => ({ ...user.toObject(), online: events.online(user.id) })))
+  })
+
+  router.get('/conversations/unread', async (req, res) => {
+    const user = req.user._id
+    const rows = await unreadByConversation(conversationFilter(user), user)
+    const total = rows.reduce((sum, row) => sum + row.total, 0)
+    res.json({ total, chat: total })
+  })
+
+  router.get('/conversations', async (req, res) => {
+    const view = parse(z.enum(['active', 'archived', 'pinned']).default('active'), req.query.view)
+    const user = req.user._id
+    const filter = { ...conversationFilter(user), archivedBy: view === 'archived' ? user : { $ne: user } }
+    if (view === 'pinned') filter.pinnedBy = user
+    const conversations = await Conversation.aggregate([
+      { $match: filter },
+      { $addFields: { pinned: { $in: [user, { $ifNull: ['$pinnedBy', []] }] } } },
+      { $sort: { pinned: -1, updatedAt: -1 } },
+      { $lookup: {
+        from: Message.collection.name,
+        localField: '_id',
+        foreignField: 'conversation',
+        let: { cleared: { $ifNull: ['$clearedAt.' + user, new Date(0)] } },
+        pipeline: [
+          { $match: { deletedAt: null, $expr: { $gt: ['$createdAt', '$$cleared'] } } },
+          { $sort: { _id: -1 } },
+          { $limit: 1 },
+          { $project: { body: 1, createdAt: 1 } },
+        ],
+        as: 'latest',
+      } },
+      { $match: { $or: [{ ['clearedAt.' + user]: { $exists: false } }, { 'latest.0': { $exists: true } }] } },
+      { $limit: 100 },
+      { $set: { latest: { $first: '$latest' } } },
+    ])
+    await Conversation.populate(conversations, { path: 'members', select: cardFields })
+    const counts = conversations.length ? await Message.aggregate([
+      { $match: {
+        author: { $ne: user },
+        deletedAt: null,
+        $or: conversations.map((conversation) => ({
+          conversation: conversation._id,
+          createdAt: { $gt: new Date(Math.max(+new Date(conversation.reads?.[req.user.id] || 0), +new Date(clearedAt(conversation, user) || 0))) },
+        })),
+      } },
+      { $group: { _id: '$conversation', count: { $sum: 1 } } },
+    ]) : []
+    const unread = new Map(counts.map((entry) => [String(entry._id), entry.count]))
+    res.json(conversations.map((conversation) => summary(conversation, user, unread.get(String(conversation._id)) || 0)))
+  })
+
+  router.post('/conversations', async (req, res) => {
+    const input = parse(z.object({ title: text(100).optional(), members: z.array(id).min(1).max(30) }), req.body)
+    const members = await activeUsers([...input.members, req.user.id])
+    if (members.length < 2) throw new HttpError(400, 'Select someone else')
+    let conversation
+    if (members.length === 2 && !input.title) {
+      const directKey = members.sort().join(':')
+      conversation = await Conversation.findOneAndUpdate({ directKey }, {
+        $setOnInsert: { members, kind: 'direct', creator: req.user.id },
+      }, { upsert: true, returnDocument: 'after' })
+    } else {
+      if (!input.title) throw new HttpError(400, 'Name the group conversation')
+      conversation = await Conversation.create({ members, title: input.title, kind: 'group', creator: req.user.id })
+    }
+    events.publish(members, 'conversation', { id: conversation.id })
+    res.status(201).json(summary(conversation.toJSON({ flattenMaps: true }), req.user.id))
+  })
+
+  router.use('/conversations/:conversationId', async (req, _res, next) => {
+    req.conversation = await conversationAccess(parse(id, req.params.conversationId), req.user.id)
+    next()
+  })
+
+  router.get('/conversations/:conversationId', async (req, res) => {
+    await req.conversation.populate('members', cardFields)
+    res.json(summary(req.conversation.toJSON({ flattenMaps: true }), req.user._id))
+  })
+
+  router.patch('/conversations/:conversationId/preferences', async (req, res) => {
+    const fields = parse(z.object({
+      pinned: z.boolean().optional(),
+      archived: z.boolean().optional(),
+      muted: z.boolean().optional(),
+    }).strict().refine((value) => Object.keys(value).length > 0), req.body)
+    const update = {}
+    for (const [field, key] of [['pinned', 'pinnedBy'], ['archived', 'archivedBy'], ['muted', 'mutedBy']]) {
+      if (fields[field] === undefined) continue
+      const op = fields[field] ? '$addToSet' : '$pull'
+      update[op] = { ...update[op], [key]: req.user._id }
+    }
+    await Conversation.updateOne({ _id: req.conversation._id }, update, { timestamps: false })
+    events.publish([req.user.id], 'conversation', { id: req.conversation.id })
+    res.sendStatus(204)
+  })
+
+  router.delete('/conversations/:conversationId/history', async (req, res) => {
+    const cutoff = new Date()
+    await Conversation.updateOne({ _id: req.conversation.id }, {
+      $max: { ['clearedAt.' + req.user.id]: cutoff },
+      $pull: { archivedBy: req.user._id },
+    }, { timestamps: false })
+    events.publish([req.user.id], 'conversation', { id: req.conversation.id, clearedAt: cutoff })
+    res.sendStatus(204)
+  })
+
+  router.patch('/conversations/:conversationId/members', async (req, res) => {
+    const { member, action } = parse(z.object({
+      member: id.optional(),
+      action: z.enum(['add', 'remove', 'leave', 'promote', 'demote']),
+    }).strict(), req.body)
+    const group = req.conversation
+    if (group.kind !== 'group') throw new HttpError(400, 'Choose a group chat')
+    const owner = same(group.creator, req.user.id)
+    const manager = owner || includes(group.groupAdmins, req.user.id)
+    const target = action === 'leave' ? req.user.id : member
+    if (!target) throw new HttpError(400, 'Choose a member')
+    if (action === 'leave' && owner) throw new HttpError(409, 'The group owner cannot leave')
+    if (action !== 'leave' && !manager) throw new HttpError(403, 'Group management permission required')
+    if (same(group.creator, target)) throw new HttpError(403, 'The group owner cannot be removed or reassigned')
+    if (['promote', 'demote'].includes(action) && !owner) throw new HttpError(403, 'Only the owner can change administrators')
+    if (action === 'remove' && includes(group.groupAdmins, target) && !owner) throw new HttpError(403, 'Only the owner can remove another administrator')
+    const filter = { _id: group.id, groupDeletedAt: null, members: req.user._id }
+    if (action !== 'leave') filter[owner ? 'creator' : 'groupAdmins'] = req.user._id
+    let update
+    if (action === 'add') {
+      await activeUsers([target])
+      filter.$expr = { $lt: [{ $size: '$members' }, 31] }
+      update = { $addToSet: { members: target } }
+    } else if (action === 'promote' || action === 'demote') {
+      if (!includes(group.members, target)) throw new HttpError(404, 'Member not found')
+      filter.members = { $all: [req.user._id, target] }
+      update = { [action === 'promote' ? '$addToSet' : '$pull']: { groupAdmins: target } }
+    } else {
+      if (action === 'remove' && !owner) filter.groupAdmins = { $all: [req.user._id], $ne: target }
+      update = { $pull: { members: target, groupAdmins: target } }
+    }
+    const result = await Conversation.updateOne(filter, update, { timestamps: false })
+    if (!result.matchedCount) throw new HttpError(409, 'Membership changed or group is full')
+    if (action === 'remove' || action === 'leave') {
+      events.publish([target], 'conversation', { id: group.id, removed: true })
+    }
+    events.publish([...group.members.filter((user) => !same(user, target)), ...(!['remove', 'leave'].includes(action) ? [target] : [])], 'conversation', { id: group.id })
+    res.sendStatus(204)
+  })
+
+  router.delete('/conversations/:conversationId/group', async (req, res) => {
+    const group = req.conversation
+    if (group.kind !== 'group') throw new HttpError(400, 'Choose a group chat')
+    const result = await Conversation.updateOne({
+      _id: group.id,
+      groupDeletedAt: null,
+      members: req.user._id,
+      $or: [{ creator: req.user._id }, { groupAdmins: req.user._id }],
+    }, { $set: { groupDeletedAt: new Date() } }, { timestamps: false })
+    if (!result.modifiedCount) throw new HttpError(403, 'Group management permission required')
+    events.publish(group.members, 'conversation', { id: group.id, removed: true })
+    res.sendStatus(204)
+  })
+
+  router.get('/conversations/:conversationId/messages/:messageId/receipts', async (req, res) => {
+    const group = req.conversation
+    if (group.kind === 'direct') throw new HttpError(404, 'Group receipt not found')
+    const message = await Message.findOne({
+      ...visibleHistory(group, req.user.id),
+      _id: parse(id, req.params.messageId),
+      conversation: group.id,
+      author: req.user.id,
+      deletedAt: null,
+    }).select('+readBy').lean()
+    if (!message) throw new HttpError(404, 'Group receipt not found')
+    const audience = conversationAudience(group).filter((user) => !same(user, req.user.id))
+    const readers = audience.filter((user) => message.readBy?.[String(user)] || group.reads?.get(String(user)) >= message.createdAt)
+    const people = await User.find({ _id: { $in: readers } }).select(cardFields).sort('name').lean()
+    res.json(people.map((person) => ({ ...person, readAt: message.readBy?.[String(person._id)] ?? null })))
+  })
+
+  router.get('/conversations/:conversationId/search', async (req, res) => {
+    const term = searchTerm(req.query.q)
+    if (!term) return res.json([])
+    res.json(await shape(Message.find({
+      ...visibleHistory(req.conversation, req.user.id),
+      conversation: req.conversation.id,
+      body: new RegExp(term, 'i'),
+      deletedAt: null,
+    })).sort({ _id: -1 }).limit(40))
+  })
+
+  router.get('/conversations/:conversationId/messages', async (req, res) => {
+    const before = req.query.before && parse(id, req.query.before)
+    const messages = await shape(Message.find({
+      ...visibleHistory(req.conversation, req.user.id),
+      conversation: req.conversation.id,
+      deletedAt: null,
+      ...(before && { _id: { $lt: before } }),
+    })).sort({ _id: -1 }).limit(51)
+    res.json({ more: messages.length === 51, messages: messages.slice(0, 50).reverse() })
+  })
+
+  router.put('/conversations/:conversationId/read', async (req, res) => {
+    const input = parse(z.object({ message: id }), req.body)
+    const message = await Message.findOne({
+      ...visibleHistory(req.conversation, req.user.id),
+      _id: input.message,
+      conversation: req.conversation.id,
+    })
+    if (!message) throw new HttpError(404, 'Message not found')
+    if (req.conversation.kind !== 'direct') {
+      const previous = req.conversation.reads.get(req.user.id)
+      const minimum = visibleHistory(req.conversation, req.user.id).createdAt?.$gt
+      const cutoff = new Date(Math.max(+new Date(previous || 0), +new Date(minimum || 0)))
+      if (message.createdAt > cutoff) {
+        await Message.updateMany({
+          conversation: req.conversation.id,
+          author: { $ne: req.user.id },
+          deletedAt: null,
+          createdAt: { $gt: cutoff, $lte: message.createdAt },
+          ['readBy.' + req.user.id]: { $exists: false },
+        }, { $set: { ['readBy.' + req.user.id]: new Date() } }, { timestamps: false })
+      }
+    }
+    const result = await Conversation.updateOne({ _id: req.conversation.id }, {
+      $max: { ['reads.' + req.user.id]: message.createdAt },
+    }, { timestamps: false })
+    if (result.modifiedCount) {
+      const audience = conversationAudience(req.conversation)
+      events.publish([req.user.id], 'read', { id: req.conversation.id, user: req.user.id, message: message.id, at: message.createdAt })
+      events.publish(audience.filter((user) => !same(user, req.user.id)), 'read', { id: req.conversation.id })
+    }
+    res.sendStatus(204)
+  })
+
+  router.post('/conversations/:conversationId/messages', async (req, res) => {
+    const input = parse(z.object({ body: text(4000), replyTo: id.optional() }), req.body)
+    if (input.replyTo && !await Message.exists({
+      ...visibleHistory(req.conversation, req.user.id),
+      _id: input.replyTo,
+      conversation: req.conversation.id,
+      deletedAt: null,
+    })) {
+      throw new HttpError(400, 'Reply target was not found')
+    }
+    const audience = conversationAudience(req.conversation)
+    if (!includes(audience, req.user.id)) throw new HttpError(403, 'You no longer belong to this conversation')
+    const message = await Message.create({ ...input, conversation: req.conversation.id, author: req.user.id })
+    await Conversation.updateOne({ _id: req.conversation.id }, { $set: { updatedAt: new Date() } })
+    publishNew(events, req, audience, message)
+    res.status(201).json(await shape(Message.findById(message.id)))
+  })
+
+  router.post('/conversations/:conversationId/forward', async (req, res) => {
+    const { source, message } = parse(z.object({ source: id, message: id }), req.body)
+    const sourceChat = await conversationAccess(source, req.user.id)
+    const original = await Message.findOne({
+      ...visibleHistory(sourceChat, req.user.id),
+      _id: message,
+      conversation: source,
+      deletedAt: null,
+    }).select('body')
+    if (!original?.body) throw new HttpError(400, 'Choose a message with text to forward')
+    const copy = await Message.create({ body: original.body, forwarded: true, author: req.user.id, conversation: req.conversation.id })
+    await Conversation.updateOne({ _id: req.conversation.id }, { $set: { updatedAt: new Date() } })
+    publishNew(events, req, conversationAudience(req.conversation), copy)
+    res.status(201).json(await shape(Message.findById(copy.id)))
+  })
+
+  router.patch('/conversations/:conversationId/messages/:messageId', async (req, res) => {
+    const input = parse(z.object({
+      body: text(4000).optional(),
+      pinned: z.boolean().optional(),
+      emoji: z.enum(emojis).optional(),
+      remove: z.literal(true).optional(),
+    }).refine((value) => Object.keys(value).length === 1), req.body)
+    const filter = {
+      ...visibleHistory(req.conversation, req.user.id),
+      _id: parse(id, req.params.messageId),
+      conversation: req.conversation.id,
+      deletedAt: null,
+    }
+    const message = await Message.findOne(filter)
+    if (!message) throw new HttpError(404, 'Message not found')
+    const update = {}
+    if (input.body || input.remove) {
+      if (!same(message.author, req.user.id)) throw new HttpError(403, 'Only the author may change this message')
+      if (input.body) update.$set = { body: input.body, editedAt: new Date() }
+      if (input.remove) update.$set = { deletedAt: new Date(), body: '', pinned: false, reactions: {} }
+    } else if (input.pinned !== undefined) update.$set = { pinned: input.pinned }
+    else if (input.emoji) {
+      const index = emojis.indexOf(input.emoji)
+      const key = 'reactions.' + index
+      update[includesReaction(message, index, req.user.id) ? '$pull' : '$addToSet'] = { [key]: req.user.id }
+    }
+    const changed = await shape(Message.findOneAndUpdate(filter, update, { returnDocument: 'after' }))
+    if (!changed) throw new HttpError(404, 'Message not found')
+    events.publish(conversationAudience(req.conversation), 'message', { id: req.conversation.id, unreadChanged: Boolean(input.remove) })
+    res.json(changed)
+  })
+
+  return router
+}
+
+function includesReaction(message, index, userId) {
+  return message.reactions.get(String(index))?.some((user) => same(user, userId))
+}
+
+function summary(conversation, user, unread) {
+  const { pinnedBy = [], archivedBy = [], mutedBy = [], clearedAt: clears, reads = {}, ...fields } = conversation
+  const ownRead = reads[String(user)]
+  const receiptMarks = (fields.members || []).flatMap((member) => {
+    const memberId = String(member?._id ?? member)
+    return memberId !== String(user) && reads[memberId] ? [reads[memberId]] : []
+  }).sort((left, right) => new Date(left) - new Date(right))
+  return {
+    ...fields,
+    reads: ownRead ? { [String(user)]: ownRead } : {},
+    receiptMarks,
+    clearedAt: clears?.[String(user)],
+    pinned: pinnedBy.some((id) => same(id, user)),
+    archived: archivedBy.some((id) => same(id, user)),
+    muted: mutedBy.some((id) => same(id, user)),
+    unread,
+  }
+}
+
+function publishNew(events, req, audience, message) {
+  events.publish(audience, 'message', { id: req.conversation.id, author: req.user.id })
+  const recipients = audience.filter((user) => !same(user, req.user.id) && !req.conversation.mutedBy.some((id) => same(id, user)))
+  events.publish(recipients, 'new-message', {
+    id: req.conversation.id,
+    message: message.id,
+    sender: req.user.name,
+    kind: req.conversation.kind,
+    title: req.conversation.title,
+    at: message.createdAt,
+    preview: message.body.slice(0, 120),
+  })
+}
