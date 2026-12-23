@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import { Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Sun, Users } from 'lucide-react'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
 import { useConnection } from '../context/realtime.jsx'
@@ -11,7 +11,7 @@ import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { WorkspaceError } from '../components/WorkspaceError.jsx'
 
-const destinations = [['/', 'Chat', MessagesSquare]]
+const destinations = [['/', 'Chat', MessagesSquare], ['/teams', 'Teams', Users]]
 
 export function Workspace() {
   const user = useSelector((state) => state.account.user)
@@ -21,7 +21,7 @@ export function Workspace() {
   const act = useFeedback()
   const connection = useConnection()
   const unread = useUnread()
-  const counts = { Chat: unread?.chat }
+  const counts = { Chat: unread?.chat, Teams: unread?.teams }
   const menuCount = unread?.total || 0
   const [railHidden, setRailHidden] = useState(() => {
     try { return localStorage.getItem('unison.railHidden') === 'true' } catch { return false }

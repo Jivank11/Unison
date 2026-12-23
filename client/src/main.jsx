@@ -9,6 +9,7 @@ import { RealtimeProvider } from './context/realtime.jsx'
 import { Workspace } from './layouts/Workspace.jsx'
 import { AuthPage } from './pages/Auth.jsx'
 import { Chat } from './pages/Chat.jsx'
+import { Teams } from './pages/Teams.jsx'
 import { Empty } from './components/States.jsx'
 import './styles.css'
 
@@ -62,6 +63,8 @@ function App() {
     <Route element={<Protected />}><Route element={<RealtimeProvider><Workspace /></RealtimeProvider>}>
       <Route index element={<Chat />} />
       <Route path="chat/:conversationId" element={<Chat />} />
+      <Route path="teams" element={<Teams />} />
+      <Route path="teams/:teamId" element={<Teams />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>
   </Routes>

@@ -8,6 +8,7 @@ export function useUnread() {
   const unread = useLoad('/conversations/unread')
   useEvent('message', (event) => { if (event.unreadChanged !== false) unread.reload() })
   useEvent('read', unread.reload)
+  useEvent('team', unread.reload)
   useEvent('conversation', unread.reload)
   useEvent('connect', unread.reload)
   const count = unread.data?.total || 0

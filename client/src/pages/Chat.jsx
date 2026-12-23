@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Info, Italic, MessageCirclePlus, MessagesSquare, Pencil, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Hash, Info, Italic, MessageCirclePlus, MessagesSquare, Pencil, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, X } from 'lucide-react'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { MessageReactions } from '../components/MessageReactions.jsx'
-import { GroupDetails, MessageReceipts } from '../components/ConversationDetails.jsx'
+import { GroupDetails, MessageReceipts, Panel } from '../components/ConversationDetails.jsx'
 import { MessageActions } from '../components/MessageActions.jsx'
 import { badgeText } from '../hooks/useUnread.js'
 import { RichMessage } from '../components/RichMessage.jsx'
@@ -66,6 +66,10 @@ export function Chat() {
     detail.reload()
     if (event.id === conversationId && (event.removed || event.clearedAt)) navigate('/')
   })
+  useEvent('team', (event) => {
+    conversations.reload()
+    if (detail.data?.team?._id === event.id) detail.reload()
+  })
   useEvent('message', conversations.reload)
   useEvent('read', (event) => {
     conversations.reload()
@@ -99,9 +103,11 @@ export function Chat() {
       <div className="conversation-list">
         {matched.map((item) => <div className={item.unread ? 'chat-row unread-chat' : 'chat-row'} key={item._id}>
           <Link aria-current={item._id === conversationId ? 'page' : undefined} to={'/chat/' + item._id}>
-            {item.kind === 'group'
-              ? <Avatar user={{ name: item.title }} />
-              : <Avatar user={item.members.find((member) => member?._id !== user.id)} presence />}
+            {item.kind === 'channel' || item.kind === 'independent'
+              ? <Hash size={19} />
+              : item.kind === 'group'
+                ? <Avatar user={{ name: item.title }} />
+                : <Avatar user={item.members.find((member) => member?._id !== user.id)} presence />}
             <span className="conversation-copy">
               <span>{conversationTitle(item, user.id)}</span>
               {item.latest && <small>{item.latest.body}</small>}
@@ -124,6 +130,17 @@ export function Chat() {
         <button type="button" className="primary" onClick={() => setCreating(true)}><MessageCirclePlus size={18} /> New conversation</button>
       </div>}
   </div>
+}
+
+function ChannelTeamMembers({ team, close }) {
+  const roster = useLoad('/teams/' + team._id + '/members')
+  useEvent('team', (event) => { if (event.id === team._id) roster.reload() })
+  return <Panel title={team.name + ' members'} close={close}>
+    <LoadState result={roster} />
+    <ul className="conversation-roster">{roster.data?.filter((member) => member.user).map(({ user, role }) =>
+      <li key={user._id} className="line"><Avatar user={user} /><span className="roster-name"><strong>{user.name}</strong>
+        <small className="muted">{role[0].toUpperCase() + role.slice(1)}</small></span></li>)}</ul>
+  </Panel>
 }
 
 function Thread({ id, current, user, refresh }) {
@@ -198,6 +215,10 @@ function Thread({ id, current, user, refresh }) {
   const byId = useMemo(() => new Map(messages.map((message) => [message._id, message])), [messages])
   const last = messages.at(-1)?._id
   const title = current ? conversationTitle(current, user.id) : 'Conversation'
+  const team = current?.kind === 'channel' ? current.team : null
+  const independent = current?.kind === 'independent'
+  const channel = Boolean(team || independent)
+  const [teamRoster, showTeamRoster] = useState(false)
   const partner = current?.kind === 'direct' && current.members.find((member) => member?._id !== user.id)
   const desktop = useSyncExternalStore(subscribeToDesktopHeader, () => desktopHeader().matches)
   const headerProfile = group ? { name: title } : partner
@@ -353,15 +374,27 @@ function Thread({ id, current, user, refresh }) {
   }
 
   return <section className="thread">
+    {team && teamRoster && <ChannelTeamMembers team={team} close={() => showTeamRoster(false)} />}
+    {independent && teamRoster && <Panel title={title + ' members'} close={() => showTeamRoster(false)}>
+      <ul className="conversation-roster">{current.members.filter(Boolean).map((person) =>
+        <li key={person._id} className="line"><Avatar user={person} /><span className="roster-name"><strong>{person.name}</strong>
+          <small className="muted">{person._id === current.creator ? 'Owner' : 'Member'}</small></span></li>)}</ul>
+    </Panel>}
     {receipt && <MessageReceipts conversation={id} message={receipt} close={() => setReceipt(null)} />}
     {information && group && <GroupDetails group={current} user={user} close={() => setInformation(false)} reload={refresh} />}
     <header className="thread-header line split">
       <div className="thread-identity">
-        <Link className="back-list" aria-label="All conversations" to="/"><ArrowLeft size={20} /></Link>
+        <Link className="back-list" aria-label={channel ? 'Back to channels' : 'All conversations'} to={team ? '/teams/' + team._id : independent ? '/teams#your-channels' : '/'}><ArrowLeft size={20} /></Link>
         {desktop ? headerProfile && <span className="desktop-thread-avatar"><Avatar user={headerProfile} /></span>
           : partner && <span className="thread-avatar"><Avatar user={partner} /></span>}
         <div className="thread-name">
+          {team && <Link className="channel-team-link" to={'/teams/' + team._id}>{team.name}</Link>}
+          {independent && <Link className="channel-team-link" to="/teams#your-channels">Your Channels</Link>}
           <h2>{group ? <button className="group-title" type="button" onClick={viewMembers}>{title}</button> : title}</h2>
+          {team && <button type="button" className="group-count muted" onClick={() => showTeamRoster(true)}>
+            {team.memberCount} {team.memberCount === 1 ? 'member' : 'members'}</button>}
+          {independent && <button type="button" className="group-count muted" onClick={() => showTeamRoster(true)}>
+            {current.members.length} {current.members.length === 1 ? 'member' : 'members'}</button>}
           {group && !typist && <button type="button" className="group-count muted" onClick={viewMembers}>{current.members.filter(Boolean).length} members</button>}
           {(partner || typist) && <p className="muted chat-presence" role="status" title={partner?.status}>
             {typist

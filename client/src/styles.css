@@ -123,7 +123,8 @@ button:has(> svg) { display: inline-flex; align-items: center; justify-content: 
 .desktop-thread-actions > button { min-height: 2.1rem; padding: .28rem .55rem; }
 .group-title, .group-count { display: block; border: 0; padding: 0; background: transparent; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-count { font-size: .74rem; }
-.group-title:hover, .group-count:hover, .receipt-control:hover { background: transparent; text-decoration: underline; }
+.group-title:hover, .group-count:hover, .receipt-control:hover, .channel-team-link:hover { background: transparent; text-decoration: underline; }
+.channel-team-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; color: var(--accent); }
 .chat-presence { min-height: 1em; }
 .typing-dots { display: inline-flex; gap: .15em; margin-left: .3em; vertical-align: middle; }
 .typing-dots i { width: .22em; height: .22em; border-radius: 100%; background: currentColor; animation: typing-dot .95s ease-in-out infinite alternate; }
