@@ -35,9 +35,11 @@ export const Session = model('Session', {
 
 export const Conversation = model('Conversation', {
   title: { type: String, default: '', maxlength: 100 },
-  kind: { type: String, enum: ['direct', 'group'], required: true },
+  kind: { type: String, enum: ['direct', 'group', 'channel', 'independent'], required: true },
+  description: { type: String, maxlength: 500 },
   members: [ref('User')],
   directKey: String,
+  channel: ref('Channel', false),
   creator: ref('User'),
   pinnedBy: [ref('User')],
   archivedBy: [ref('User')],
@@ -46,7 +48,12 @@ export const Conversation = model('Conversation', {
   groupAdmins: [ref('User')],
   clearedAt: { type: Map, of: Date, default: {} },
   reads: { type: Map, of: Date, default: {} },
-}, [[{ members: 1, updatedAt: -1 }], [{ directKey: 1 }, { unique: true, sparse: true }]])
+}, [
+  [{ members: 1, updatedAt: -1 }],
+  [{ directKey: 1 }, { unique: true, sparse: true }],
+  [{ channel: 1 }, { unique: true, sparse: true }],
+  [{ kind: 1, groupDeletedAt: 1 }, { partialFilterExpression: { kind: 'independent' } }],
+])
 
 export const Message = model('Message', {
   conversation: ref('Conversation'),
@@ -60,3 +67,26 @@ export const Message = model('Message', {
   readBy: { type: Map, of: Date, select: false },
   reactions: { type: Map, of: [ref('User')], default: {} },
 }, [[{ conversation: 1, _id: -1 }], [{ conversation: 1, deletedAt: 1, createdAt: -1 }]])
+
+export const Team = model('Team', {
+  name: names(100),
+  description: { type: String, maxlength: 500 },
+  owner: ref('User'),
+  deletedAt: Date,
+  members: [{ _id: false, user: ref('User'), role: { type: String, enum: ['owner', 'admin', 'member'], required: true } }],
+}, [[{ 'members.user': 1 }], [{ deletedAt: 1 }]])
+
+export const Channel = model('Channel', {
+  team: ref('Team'),
+  name: names(100),
+  private: { type: Boolean, default: false },
+  members: [ref('User')],
+  deletedAt: Date,
+}, [[{ team: 1, name: 1 }, { unique: true }], [{ deletedAt: 1 }]])
+
+export const Invitation = model('Invitation', {
+  team: ref('Team'),
+  user: ref('User'),
+  sender: ref('User'),
+  status: { type: String, enum: ['pending', 'accepted', 'declined'], default: 'pending' },
+}, [[{ team: 1, user: 1 }, { unique: true }], [{ user: 1, status: 1 }]])

@@ -70,7 +70,7 @@ export function createRealtime({ auth, origin }) {
           const request = ++sequence
           try {
             const conversation = await conversationAccess(conversationId, user)
-            const audience = conversationAudience(conversation)
+            const audience = await conversationAudience(conversation)
             if (!socket.connected || request !== sequence) return
             if (typing?.id && typing.id !== conversation.id) stopTyping()
             typing = { audience, id: conversation.id }

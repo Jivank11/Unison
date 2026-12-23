@@ -3,6 +3,8 @@ import mongoose from 'mongoose'
 import { createApp } from './app.js'
 import { createAuth } from './services/auth.js'
 import { createMailer } from './services/mail.js'
+import { backfillGeneralChannels } from './services/channels.js'
+import { startTeamDeletion } from './services/team-deletion.js'
 import { workspaceRoutes } from './routes/index.js'
 import { createRealtime } from './sockets/index.js'
 
@@ -20,6 +22,8 @@ const mail = createMailer({
 })
 
 await mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/unison')
+await backfillGeneralChannels()
+startTeamDeletion()
 
 const events = createRealtime({ auth, origin: clientOrigin })
 const app = createApp({

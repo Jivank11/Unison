@@ -1,8 +1,8 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { Conversation, Message, User } from '../models/index.js'
+import { Channel, Conversation, Message, Team, User } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
-import { activeUsers, cardFields, clearedAt, conversationAccess, conversationAudience, conversationFilter, includes, same, searchTerm, visibleHistory } from '../services/access.js'
+import { activeUsers, cardFields, clearedAt, conversationAccess, conversationAudience, conversationFilter, includes, isChannel, same, searchTerm, visibleHistory } from '../services/access.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🙌', '😢', '👏']
@@ -23,15 +23,16 @@ export function chatRoutes(events) {
 
   router.get('/conversations/unread', async (req, res) => {
     const user = req.user._id
-    const rows = await unreadByConversation(conversationFilter(user), user)
+    const rows = await unreadByConversation(await conversationFilter(user), user)
+    const teams = rows.filter(isChannel).reduce((sum, row) => sum + row.total, 0)
     const total = rows.reduce((sum, row) => sum + row.total, 0)
-    res.json({ total, chat: total })
+    res.json({ total, chat: total - teams, teams })
   })
 
   router.get('/conversations', async (req, res) => {
     const view = parse(z.enum(['active', 'archived', 'pinned']).default('active'), req.query.view)
     const user = req.user._id
-    const filter = { ...conversationFilter(user), archivedBy: view === 'archived' ? user : { $ne: user } }
+    const filter = { ...await conversationFilter(user), archivedBy: view === 'archived' ? user : { $ne: user } }
     if (view === 'pinned') filter.pinnedBy = user
     const conversations = await Conversation.aggregate([
       { $match: filter },
@@ -94,6 +95,19 @@ export function chatRoutes(events) {
   })
 
   router.get('/conversations/:conversationId', async (req, res) => {
+    if (req.conversation.kind === 'channel') {
+      const channel = await Channel.findOne({ _id: req.conversation.channel, deletedAt: null })
+      const team = channel && await Team.findOne({ _id: channel.team, deletedAt: null, 'members.user': req.user.id }).select('name members owner')
+      if (!team) throw new HttpError(404, 'Channel not found')
+      const audience = await conversationAudience(req.conversation)
+      const members = await User.find({ _id: { $in: audience }, disabled: false }).select(cardFields)
+      return res.json(summary({
+        ...req.conversation.toJSON({ flattenMaps: true }),
+        title: channel.name,
+        members,
+        team: { _id: team.id, name: team.name, memberCount: team.members.length },
+      }, req.user._id))
+    }
     await req.conversation.populate('members', cardFields)
     res.json(summary(req.conversation.toJSON({ flattenMaps: true }), req.user._id))
   })
@@ -190,7 +204,7 @@ export function chatRoutes(events) {
       deletedAt: null,
     }).select('+readBy').lean()
     if (!message) throw new HttpError(404, 'Group receipt not found')
-    const audience = conversationAudience(group).filter((user) => !same(user, req.user.id))
+    const audience = (await conversationAudience(group)).filter((user) => !same(user, req.user.id))
     const readers = audience.filter((user) => message.readBy?.[String(user)] || group.reads?.get(String(user)) >= message.createdAt)
     const people = await User.find({ _id: { $in: readers } }).select(cardFields).sort('name').lean()
     res.json(people.map((person) => ({ ...person, readAt: message.readBy?.[String(person._id)] ?? null })))
@@ -244,7 +258,7 @@ export function chatRoutes(events) {
       $max: { ['reads.' + req.user.id]: message.createdAt },
     }, { timestamps: false })
     if (result.modifiedCount) {
-      const audience = conversationAudience(req.conversation)
+      const audience = await conversationAudience(req.conversation)
       events.publish([req.user.id], 'read', { id: req.conversation.id, user: req.user.id, message: message.id, at: message.createdAt })
       events.publish(audience.filter((user) => !same(user, req.user.id)), 'read', { id: req.conversation.id })
     }
@@ -261,7 +275,7 @@ export function chatRoutes(events) {
     })) {
       throw new HttpError(400, 'Reply target was not found')
     }
-    const audience = conversationAudience(req.conversation)
+    const audience = await conversationAudience(req.conversation)
     if (!includes(audience, req.user.id)) throw new HttpError(403, 'You no longer belong to this conversation')
     const message = await Message.create({ ...input, conversation: req.conversation.id, author: req.user.id })
     await Conversation.updateOne({ _id: req.conversation.id }, { $set: { updatedAt: new Date() } })
@@ -281,7 +295,7 @@ export function chatRoutes(events) {
     if (!original?.body) throw new HttpError(400, 'Choose a message with text to forward')
     const copy = await Message.create({ body: original.body, forwarded: true, author: req.user.id, conversation: req.conversation.id })
     await Conversation.updateOne({ _id: req.conversation.id }, { $set: { updatedAt: new Date() } })
-    publishNew(events, req, conversationAudience(req.conversation), copy)
+    publishNew(events, req, await conversationAudience(req.conversation), copy)
     res.status(201).json(await shape(Message.findById(copy.id)))
   })
 
@@ -313,7 +327,7 @@ export function chatRoutes(events) {
     }
     const changed = await shape(Message.findOneAndUpdate(filter, update, { returnDocument: 'after' }))
     if (!changed) throw new HttpError(404, 'Message not found')
-    events.publish(conversationAudience(req.conversation), 'message', { id: req.conversation.id, unreadChanged: Boolean(input.remove) })
+    events.publish(await conversationAudience(req.conversation), 'message', { id: req.conversation.id, unreadChanged: Boolean(input.remove) })
     res.json(changed)
   })
 
@@ -350,7 +364,7 @@ function publishNew(events, req, audience, message) {
     id: req.conversation.id,
     message: message.id,
     sender: req.user.name,
-    kind: req.conversation.kind,
+    kind: isChannel(req.conversation) ? 'channel' : req.conversation.kind,
     title: req.conversation.title,
     at: message.createdAt,
     preview: message.body.slice(0, 120),

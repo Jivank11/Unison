@@ -1,9 +1,10 @@
-import { Conversation, User } from '../models/index.js'
+import { Channel, Conversation, Team, User } from '../models/index.js'
 import { HttpError } from '../middleware/http.js'
 
 export const same = (left, right) => String(left) === String(right)
 export const includes = (values, value) => values.some((item) => same(item, value))
 export const cardFields = 'name status statusMessage'
+export const isChannel = (conversation) => ['channel', 'independent'].includes(conversation.kind)
 
 export async function activeUsers(values) {
   const users = [...new Set(values.map((value) => String(value).toLowerCase()))]
@@ -13,18 +14,38 @@ export async function activeUsers(values) {
   return users
 }
 
-export function conversationFilter(userId) {
-  return { groupDeletedAt: null, members: userId, kind: { $in: ['direct', 'group'] } }
+export async function teamAccess(teamId, userId, allowed) {
+  const team = await Team.findOne({ _id: teamId, deletedAt: null, 'members.user': userId })
+  if (!team) throw new HttpError(404, 'Team not found')
+  const role = team.members.find((member) => same(member.user, userId)).role
+  if (allowed && !allowed.includes(role)) throw new HttpError(403, 'Team management permission required')
+  return { team, role }
+}
+
+export async function channelIds(userId) {
+  const teams = await Team.find({ deletedAt: null, 'members.user': userId }).distinct('_id')
+  return Channel.find({ team: { $in: teams }, deletedAt: null, $or: [{ private: false }, { members: userId }] }).distinct('_id')
+}
+
+export async function conversationFilter(userId) {
+  return { groupDeletedAt: null, $or: [
+    { members: userId, kind: { $in: ['direct', 'group', 'independent'] } },
+    { kind: 'channel', channel: { $in: await channelIds(userId) } },
+  ] }
 }
 
 export async function conversationAccess(conversationId, userId) {
-  const conversation = await Conversation.findOne({ _id: conversationId, ...conversationFilter(userId) })
+  const conversation = await Conversation.findOne({ _id: conversationId, ...await conversationFilter(userId) })
   if (!conversation) throw new HttpError(404, 'Conversation not found')
   return conversation
 }
 
-export function conversationAudience(conversation) {
-  return conversation.members
+export async function conversationAudience(conversation) {
+  if (conversation.kind !== 'channel') return conversation.members
+  const channel = await Channel.findOne({ _id: conversation.channel, deletedAt: null })
+  if (!channel) return []
+  const team = await Team.findOne({ _id: channel.team, deletedAt: null })
+  return (team?.members ?? []).map((member) => member.user).filter((user) => !channel.private || includes(channel.members, user))
 }
 
 export function searchTerm(value) {
