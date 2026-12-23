@@ -104,6 +104,7 @@ export function chatRoutes(events) {
       return res.json(summary({
         ...req.conversation.toJSON({ flattenMaps: true }),
         title: channel.name,
+        private: channel.private,
         members,
         team: { _id: team.id, name: team.name, memberCount: team.members.length },
       }, req.user._id))

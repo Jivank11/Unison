@@ -132,12 +132,13 @@ export function Chat() {
   </div>
 }
 
-function ChannelTeamMembers({ team, close }) {
+function ChannelTeamMembers({ team, allowed, title, close }) {
   const roster = useLoad('/teams/' + team._id + '/members')
   useEvent('team', (event) => { if (event.id === team._id) roster.reload() })
-  return <Panel title={team.name + ' members'} close={close}>
+  const visible = roster.data?.filter((member) => member.user && (!allowed || allowed.has(member.user._id)))
+  return <Panel title={(allowed ? title : team.name) + ' members'} close={close}>
     <LoadState result={roster} />
-    <ul className="conversation-roster">{roster.data?.filter((member) => member.user).map(({ user, role }) =>
+    <ul className="conversation-roster">{visible?.map(({ user, role }) =>
       <li key={user._id} className="line"><Avatar user={user} /><span className="roster-name"><strong>{user.name}</strong>
         <small className="muted">{role[0].toUpperCase() + role.slice(1)}</small></span></li>)}</ul>
   </Panel>
@@ -218,6 +219,9 @@ function Thread({ id, current, user, refresh }) {
   const team = current?.kind === 'channel' ? current.team : null
   const independent = current?.kind === 'independent'
   const channel = Boolean(team || independent)
+  const privateChannel = Boolean(team && current?.private)
+  const channelMembers = (current?.members || []).filter(Boolean)
+  const channelMemberCount = privateChannel ? channelMembers.length : team?.memberCount
   const [teamRoster, showTeamRoster] = useState(false)
   const partner = current?.kind === 'direct' && current.members.find((member) => member?._id !== user.id)
   const desktop = useSyncExternalStore(subscribeToDesktopHeader, () => desktopHeader().matches)
@@ -374,9 +378,11 @@ function Thread({ id, current, user, refresh }) {
   }
 
   return <section className="thread">
-    {team && teamRoster && <ChannelTeamMembers team={team} close={() => showTeamRoster(false)} />}
+    {team && teamRoster && <ChannelTeamMembers team={team}
+      allowed={privateChannel ? new Set(channelMembers.map((member) => member._id)) : null}
+      title={title} close={() => showTeamRoster(false)} />}
     {independent && teamRoster && <Panel title={title + ' members'} close={() => showTeamRoster(false)}>
-      <ul className="conversation-roster">{current.members.filter(Boolean).map((person) =>
+      <ul className="conversation-roster">{channelMembers.map((person) =>
         <li key={person._id} className="line"><Avatar user={person} /><span className="roster-name"><strong>{person.name}</strong>
           <small className="muted">{person._id === current.creator ? 'Owner' : 'Member'}</small></span></li>)}</ul>
     </Panel>}
@@ -391,10 +397,10 @@ function Thread({ id, current, user, refresh }) {
           {team && <Link className="channel-team-link" to={'/teams/' + team._id}>{team.name}</Link>}
           {independent && <Link className="channel-team-link" to="/teams#your-channels">Your Channels</Link>}
           <h2>{group ? <button className="group-title" type="button" onClick={viewMembers}>{title}</button> : title}</h2>
-          {team && <button type="button" className="group-count muted" onClick={() => showTeamRoster(true)}>
-            {team.memberCount} {team.memberCount === 1 ? 'member' : 'members'}</button>}
-          {independent && <button type="button" className="group-count muted" onClick={() => showTeamRoster(true)}>
-            {current.members.length} {current.members.length === 1 ? 'member' : 'members'}</button>}
+          {team && !typist && <button type="button" className="group-count muted" onClick={() => showTeamRoster(true)}>
+            {channelMemberCount} {channelMemberCount === 1 ? 'member' : 'members'}</button>}
+          {independent && !typist && <button type="button" className="group-count muted" onClick={() => showTeamRoster(true)}>
+            {channelMembers.length} {channelMembers.length === 1 ? 'member' : 'members'}</button>}
           {group && !typist && <button type="button" className="group-count muted" onClick={viewMembers}>{current.members.filter(Boolean).length} members</button>}
           {(partner || typist) && <p className="muted chat-presence" role="status" title={partner?.status}>
             {typist

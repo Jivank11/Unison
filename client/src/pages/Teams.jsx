@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Ellipsis, Hash, Lock, Plus, Search, Users } from 'lucide-react'
 import { api, errorText } from '../services/api.js'
 import { useLoad } from '../hooks/useLoad.js'
@@ -22,6 +22,7 @@ const actions = { members: 'View Members', add: 'Add Members', edit: 'Edit Team'
 
 export function Teams() {
   const { teamId } = useParams()
+  const { hash, key } = useLocation()
   const navigate = useNavigate()
   const user = useSelector((state) => state.account.user)
   const act = useFeedback()
@@ -30,14 +31,22 @@ export function Teams() {
   const detail = useLoad(teamId ? '/teams/' + teamId : null)
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState(null)
+  const [responding, setResponding] = useState(null)
+  const scrolledKey = useRef(null)
   const show = (mode, team) => setDialog({ mode, id: team?._id })
   const close = () => setDialog(null)
   function reload() { list.reload(); detail.reload() }
 
-  useEvent('connect', () => { reload(); invitations.reload() })
+  const teamsSettled = Boolean((list.data || list.error) && (invitations.data || invitations.error))
+  useEffect(() => {
+    if (hash !== '#your-channels' || !teamsSettled || scrolledKey.current === key) return
+    scrolledKey.current = key
+    document.getElementById('your-channels')?.scrollIntoView({ block: 'start' })
+  }, [hash, key, teamsSettled])
+
   useEvent('team', (event) => {
     list.reload()
-    if (event.id === teamId) detail.reload()
+    if (event.id === teamId && !event.removed) detail.reload()
     if (event.invitationsChanged) invitations.reload()
     if (event.removed && event.id === dialog?.id) close()
     if (event.removed && event.id === teamId) navigate('/teams', { replace: true })
@@ -64,15 +73,20 @@ export function Teams() {
         <input aria-label="Search teams" placeholder="Search teams..." type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       <LoadState result={list} /><LoadState result={invitations} />
+      {list.data && teamId && detail.error && !teams.some((item) => item._id === teamId) && <LoadState result={detail} />}
       {!!invitations.data?.length && <section className="stack" aria-label="Team invitations">
         <h2 className="teams-list-title">Invitations</h2>
         {invitations.data.map((invitation) => <div className="card line split" key={invitation._id}>
           <span>Join <strong>{invitation.team.name}</strong></span>
-          <div className="line">{['accepted', 'declined'].map((status) => <button key={status} type="button" onClick={async () => {
-            if (await act(() => api.put('/invitations/' + invitation._id, { status }), status === 'accepted' ? 'Team joined' : 'Invitation declined')) {
-              reload()
-              invitations.reload()
-            }
+          <div className="line">{['accepted', 'declined'].map((status) => <button key={status} type="button" disabled={responding === invitation._id} onClick={async () => {
+            if (responding === invitation._id) return
+            setResponding(invitation._id)
+            try {
+              if (await act(() => api.put('/invitations/' + invitation._id, { status }), status === 'accepted' ? 'Team joined' : 'Invitation declined')) {
+                reload()
+                invitations.reload()
+              }
+            } finally { setResponding(null) }
           }}>{status === 'accepted' ? 'Accept' : 'Decline'}</button>)}</div>
         </div>)}
       </section>}
@@ -87,7 +101,7 @@ export function Teams() {
               <TeamAvatar team={current} />
               <div className="team-tile-text">
                 <h2><Link className="team-tile-name" to={expanded ? '/teams' : teamPath(item)}
-                  aria-expanded={expanded} onClick={() => setQuery('')}><Chevron size={17} aria-hidden="true" />{current.name}</Link></h2>
+                  aria-expanded={expanded}><Chevron size={17} aria-hidden="true" />{current.name}</Link></h2>
                 <TeamSummary team={current} role={ownRole(current)} open={show} />
                 {expanded && current.description && <p className="muted">{current.description}</p>}
               </div>
@@ -139,6 +153,10 @@ function TeamChannels({ data, reload }) {
   const path = teamPath(team)
   const manages = role === 'owner'
   const roster = team.members.map((member) => member.user).filter((person) => person && person._id !== user.id)
+
+  useEffect(() => {
+    if (deleting && !busy && !channels.some((channel) => channel._id === deleting._id)) setDeleting(null)
+  }, [busy, channels, deleting])
 
   return <section aria-label={'Channels in ' + team.name} className="stack">
     {!channels.length && <p className="muted">No channels yet.</p>}
@@ -204,7 +222,6 @@ function TeamDialog({ team, mode, user, open, close, reload, navigate, active })
   const roster = details.data?.team.members
   const role = details.data?.role
   useEvent('team', (event) => { if (event.id === team?._id) details.reload() })
-  useEvent('connect', details.reload)
 
   async function run(request, message, done) {
     if (busy) return
@@ -244,8 +261,8 @@ function TeamDialog({ team, mode, user, open, close, reload, navigate, active })
         <div className="line split">
           <strong>{memberLabel(details.data.team)}</strong>
           <div className="line">
-            {role === 'owner' && <button type="button" onClick={() => open('add', team)}>Add members</button>}
-            {['owner', 'admin'].includes(role) && <button type="button" onClick={() => open('invite', team)}>Invite people</button>}
+            {role === 'owner' && <button type="button" disabled={busy} onClick={() => open('add', team)}>Add members</button>}
+            {['owner', 'admin'].includes(role) && <button type="button" disabled={busy} onClick={() => open('invite', team)}>Invite people</button>}
           </div>
         </div>
         <ul className="conversation-roster team-members">{roster.filter((member) => member.user).map((member) => {
@@ -275,9 +292,16 @@ function TeamDialog({ team, mode, user, open, close, reload, navigate, active })
     </form>}
     {(mode === 'add' || mode === 'invite') && <form className="stack" onSubmit={(event) => {
       event.preventDefault()
-      void run(() => mode === 'add'
-        ? api.post(path + '/members', { members: selected })
-        : Promise.all(selected.map((id) => api.post(path + '/invitations', { user: id }))),
+      void run(async () => {
+        if (mode === 'add') return api.post(path + '/members', { members: selected })
+        const results = await Promise.allSettled(selected.map((id) => api.post(path + '/invitations', { user: id })))
+        const failed = results.find((item) => item.status === 'rejected')
+        if (failed) {
+          reload()
+          details.reload()
+          throw failed.reason
+        }
+      },
       mode === 'add' ? 'Members added' : 'Invitations sent',
       () => open('members', team))
     }}>
@@ -305,13 +329,22 @@ function TeamDialog({ team, mode, user, open, close, reload, navigate, active })
 function ChannelForm({ channel, roster, save }) {
   const [privacy, setPrivacy] = useState(Boolean(channel.private))
   const [members, setMembers] = useState((channel.members || []).filter((id) => roster.some((user) => user._id === id)))
-  return <form className="stack card" onSubmit={(event) => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return <form className="stack card" onSubmit={async (event) => {
     event.preventDefault()
-    return save({ name: new FormData(event.currentTarget).get('name'), private: privacy, members })
+    if (busy) return
+    const name = new FormData(event.currentTarget).get('name').trim()
+    if (!name) { setError('Enter a channel name.'); return }
+    setBusy(true)
+    setError('')
+    try { await save({ name, private: privacy, members }) }
+    finally { setBusy(false) }
   }}>
     <label>Channel name<input name="name" required maxLength={100} defaultValue={channel.name} /></label>
     <label className="line"><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} /> Private channel</label>
     {privacy && <People roster={roster} selected={members} onChange={setMembers} legend="Channel members" />}
-    <button className="primary">Save channel</button>
+    {error && <p className="error" role="alert">{error}</p>}
+    <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save channel'}</button>
   </form>
 }

@@ -45,7 +45,12 @@ test('teams, roles, invitations, General protection, unread split, backfill, and
   const sent = await alex.request('/conversations/' + general.conversation + '/messages', 'POST', { body: 'Welcome to General' })
   equal(sent.status, 201)
   deepEqual(await blake.request('/conversations/unread').then((response) => response.json()), { total: 1, chat: 0, teams: 1 })
-  equal((await blake.request('/conversations/' + general.conversation).then((response) => response.json())).team.name, 'Design')
+  const generalDetail = await blake.request('/conversations/' + general.conversation).then((response) => response.json())
+  equal(generalDetail.team.name, 'Design')
+  equal(generalDetail.private, false)
+  const privateDetail = await alex.request('/conversations/' + privateRoom).then((response) => response.json())
+  equal(privateDetail.private, true)
+  equal(privateDetail.members.length, 1)
 
   equal((await alex.request(path + '/members/' + blake.id, 'PUT', { role: 'admin' })).status, 204)
   equal((await blake.request(path + '/channels', 'POST', { name: 'No admin create' })).status, 403)

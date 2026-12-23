@@ -29,7 +29,6 @@ export function IndependentChannels() {
   const show = (mode, id) => setDialog({ mode, id })
   const close = () => setDialog(null)
 
-  useEvent('connect', list.reload)
   useEvent('conversation', (event) => {
     if (!event.independent) return
     list.reload()
@@ -41,9 +40,9 @@ export function IndependentChannels() {
   useEvent('message', refreshUnread)
   useEvent('read', refreshUnread)
 
-  return <section className="stack teams-column independent-channels" aria-labelledby="your-channels">
+  return <section className="stack teams-column independent-channels" aria-labelledby="channels-heading">
     <header className="teams-heading">
-      <h2 className="teams-heading-title"><Hash size={28} aria-hidden="true" />Channels</h2>
+      <h2 id="channels-heading" className="teams-heading-title"><Hash size={28} aria-hidden="true" />Channels</h2>
       <button className="primary" type="button" onClick={() => show('create')}><Plus size={18} />Create Channel</button>
     </header>
     <label className="teams-search"><Search size={19} aria-hidden="true" />
