@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import { createAuth } from './services/auth.js'
 import { createIceConfig } from './services/ice.js'
 import { createMailer } from './services/mail.js'
+import { startReminders } from './services/reminders.js'
 import { backfillGeneralChannels } from './services/channels.js'
 import { startTeamDeletion } from './services/team-deletion.js'
 import { workspaceRoutes } from './routes/index.js'
@@ -44,5 +45,6 @@ const app = createApp({
 
 const server = createServer(app)
 events.attach(server)
+startReminders(events)
 
 server.listen(port, host, () => console.log('Unison API listening on port %d', port))

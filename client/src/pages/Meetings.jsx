@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Mic, MicOff, MonitorUp, PhoneIncoming, PhoneOff, Users, Video, VideoOff } from 'lucide-react'
+import { CalendarDays, Mic, MicOff, MonitorUp, PhoneIncoming, PhoneOff, Users, Video, VideoOff } from 'lucide-react'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { People } from '../components/People.jsx'
 import { Empty, LoadState } from '../components/States.jsx'
@@ -58,7 +58,7 @@ export function Meetings() {
   const upcoming = list.data?.filter((meeting) => !meeting.cancelled && new Date(meeting.endsAt) > new Date())
   const history = list.data?.filter((meeting) => meeting.cancelled || new Date(meeting.endsAt) <= new Date())
   return <section className="page">
-    <div className="line split"><h1>Meetings</h1></div>
+    <div className="line split"><h1>Meetings</h1><Link className="line" to="/calendar"><CalendarDays size={18} /> Schedule on calendar</Link></div>
     <form className="card stack" onSubmit={async (event) => {
       event.preventDefault()
       if (starting) return

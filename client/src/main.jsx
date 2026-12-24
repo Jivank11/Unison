@@ -11,6 +11,7 @@ import { AuthPage } from './pages/Auth.jsx'
 import { Chat } from './pages/Chat.jsx'
 import { Teams } from './pages/Teams.jsx'
 import { IncomingCall, Meetings } from './pages/Meetings.jsx'
+import { Calendar } from './pages/Calendar.jsx'
 import { Empty } from './components/States.jsx'
 import './styles.css'
 
@@ -68,6 +69,7 @@ function App() {
       <Route path="teams/:teamId" element={<Teams />} />
       <Route path="meetings" element={<Meetings />} />
       <Route path="meetings/:meetingId" element={<Meetings />} />
+      <Route path="calendar" element={<Calendar />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>
   </Routes>

@@ -101,11 +101,15 @@ export const Meeting = model('Meeting', {
   channelConversation: ref('Conversation', false),
   video: { type: Boolean, default: true },
   lobby: { type: Boolean, default: false },
+  reminderMinutes: Number,
   removed: [ref('User')],
   cancelled: Boolean,
+  reminderAt: Date,
   joined: [ref('User')],
+  responses: { type: Map, of: String, default: {} },
 }, [
   [{ participants: 1, startsAt: 1 }],
+  [{ reminderAt: 1 }],
   [{ instant: 1, createdAt: 1, endsAt: 1 }],
   [{ channelConversation: 1, endsAt: 1 }, { sparse: true }],
 ])

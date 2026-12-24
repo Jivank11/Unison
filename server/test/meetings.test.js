@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { test } from 'node:test'
 import { io as client } from 'socket.io-client'
 import { Meeting } from '../src/models/index.js'
+import { deliverReminders } from '../src/services/reminders.js'
 import { purgeDeletedTeams } from '../src/services/team-deletion.js'
 import { fixture } from '../test-support/fixture.js'
 
@@ -16,7 +17,7 @@ async function connect(base, token, context) {
 }
 
 test('meetings signaling, lobby, recording consent, channel edits, revocation, and purge', async (context) => {
-  const { base, call } = await fixture(context)
+  const { base, call, events } = await fixture(context)
   async function register(name) {
     const response = await call('/auth/register', { method: 'POST', body: {
       name, email: name.toLowerCase() + '@example.test', password,
@@ -132,6 +133,7 @@ test('meetings signaling, lobby, recording consent, channel edits, revocation, a
 
   blakeSocket.emit('meeting:leave')
   alexSocket.emit('meeting:leave')
+  equal((await alex.request('/meetings/' + lobbyMeeting._id, 'PATCH', { cancelled: true })).status, 200)
 
   // Channel meeting PATCH preserves channelConversation + restrictChannelMeetings + purge cleanup
   const team = await alex.request('/teams', 'POST', { name: 'Engineering', members: [blake.id, casey.id] }).then((response) => response.json())
@@ -165,4 +167,53 @@ test('meetings signaling, lobby, recording consent, channel edits, revocation, a
   equal((await Meeting.findById(channelCall._id)).cancelled, true)
   await purgeDeletedTeams(Date.now() + 61_000)
   equal(await Meeting.exists({ _id: channelCall._id }), null)
+
+  // Calendar range query, RSVP (including newly joined channel member), reschedule reset, and live reminders
+  const calTeam = await alex.request('/teams', 'POST', { name: 'Calendar Team', members: [blake.id] }).then((response) => response.json())
+  const calDetail = await alex.request('/teams/' + calTeam._id).then((response) => response.json())
+  const calRoom = calDetail.channels.find((item) => item.name === 'General').conversation
+  const scheduledStart = new Date(Date.now() + 10 * 60_000).toISOString()
+  const scheduledEnd = new Date(Date.now() + 70 * 60_000).toISOString()
+  const scheduled = await alex.request('/meetings', 'POST', {
+    title: 'Planning',
+    conversation: calRoom,
+    startsAt: scheduledStart,
+    endsAt: scheduledEnd,
+    reminderMinutes: 15,
+  }).then((response) => response.json())
+  ok(scheduled.reminderAt)
+  equal(scheduled.reminderMinutes, 15)
+
+  // Casey joins the team AFTER meeting creation and can still RSVP
+  equal((await alex.request('/teams/' + calTeam._id + '/members', 'POST', { members: [casey.id] })).status, 200)
+  equal((await casey.request('/meetings/' + scheduled._id + '/rsvp', 'PUT', { response: 'accepted' })).status, 204)
+  equal((await blake.request('/meetings/' + scheduled._id + '/rsvp', 'PUT', { response: 'declined' })).status, 204)
+  const fetchedScheduled = await alex.request('/meetings/' + scheduled._id).then((response) => response.json())
+  equal(fetchedScheduled.responses[casey.id], 'accepted')
+  equal(fetchedScheduled.responses[blake.id], 'declined')
+
+  const upcomingList = await alex.request('/meetings?upcoming=true').then((response) => response.json())
+  ok(upcomingList.some((item) => item._id === scheduled._id))
+
+  // deliverReminders skips declined Blake, notifies Alex, and unsets reminderAt
+  const alexReminder = once(alexSocket, 'meeting-reminder')
+  let blakeGotReminder = false
+  blakeSocket.once('meeting-reminder', () => { blakeGotReminder = true })
+  await deliverReminders(events, new Date(scheduledStart))
+  equal((await alexReminder)[0].id, scheduled._id)
+  equal(blakeGotReminder, false)
+  equal((await Meeting.findById(scheduled._id)).reminderAt, undefined)
+
+  // Rescheduling clears prior RSVP responses; cancelling unsets reminderAt
+  const rescheduled = await alex.request('/meetings/' + scheduled._id, 'PATCH', {
+    title: 'Planning Moved',
+    startsAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+    endsAt: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+    reminderMinutes: 5,
+  }).then((response) => response.json())
+  equal(Object.keys(rescheduled.responses || {}).length, 0)
+  equal(rescheduled.reminderMinutes, 5)
+  ok(rescheduled.reminderAt)
+  equal((await alex.request('/meetings/' + scheduled._id, 'PATCH', { cancelled: true })).status, 200)
+  equal((await Meeting.findById(scheduled._id)).reminderAt, undefined)
 })

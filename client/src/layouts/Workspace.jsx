@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Sun, Users, Video } from 'lucide-react'
+import { CalendarDays, Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Sun, Users, Video } from 'lucide-react'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
-import { useConnection } from '../context/realtime.jsx'
+import { useConnection, useEvent } from '../context/realtime.jsx'
 import { useFeedback } from '../context/feedback.jsx'
 import { badgeText, useUnread } from '../hooks/useUnread.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { WorkspaceError } from '../components/WorkspaceError.jsx'
 
-const destinations = [['/', 'Chat', MessagesSquare], ['/teams', 'Teams', Users], ['/meetings', 'Meetings', Video]]
+const destinations = [['/', 'Chat', MessagesSquare], ['/teams', 'Teams', Users], ['/meetings', 'Meetings', Video], ['/calendar', 'Calendar', CalendarDays]]
 
 export function Workspace() {
   const user = useSelector((state) => state.account.user)
@@ -21,6 +21,9 @@ export function Workspace() {
   const act = useFeedback()
   const connection = useConnection()
   const unread = useUnread()
+  useEvent('meeting-reminder', (event) => {
+    void act(() => true, event.title + ' starts soon')
+  })
   const counts = { Chat: unread?.chat, Teams: unread?.teams }
   const menuCount = unread?.total || 0
   const [railHidden, setRailHidden] = useState(() => {

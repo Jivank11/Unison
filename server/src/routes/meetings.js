@@ -12,6 +12,7 @@ const input = z.object({
   endsAt: z.iso.datetime().optional(),
   conversation: id.optional(),
   lobby: z.boolean().optional(),
+  reminderMinutes: z.number().int().min(0).max(1440).optional(),
 })
 const cancelInput = z.object({ cancelled: z.literal(true) }).strict()
 
@@ -95,17 +96,20 @@ export function meetingRoutes(events, iceServers) {
       parse(cancelInput, req.body)
       events.publish(meeting.participants, 'call-dismissed', { id: meeting.id })
       meeting.cancelled = true
+      meeting.reminderAt = undefined
     } else {
       if (req.body?.conversation !== undefined && (!meeting.channelConversation || String(req.body.conversation).toLowerCase() !== String(meeting.channelConversation).toLowerCase())) {
         throw new HttpError(400, 'Cannot change the conversation linked to a meeting')
       }
       const data = parse(input.required({ startsAt: true, endsAt: true }), {
         lobby: meeting.lobby,
+        reminderMinutes: meeting.reminderMinutes,
         ...req.body,
         ...(meeting.channelConversation && { conversation: String(meeting.channelConversation) }),
       })
       meeting.set(await meetingFields(data, req.user.id))
       meeting.instant = false
+      meeting.responses = {}
     }
     await meeting.save()
     const allowed = cancelled ? [] : meeting.participants.map(String)
@@ -113,6 +117,19 @@ export function meetingRoutes(events, iceServers) {
     const audience = [...new Set([...previous, ...meeting.participants.map(String)])]
     events.publish(audience, 'meeting', { id: meeting.id, conversation: meeting.channelConversation })
     res.json(meeting)
+  })
+
+  router.put('/meetings/:meetingId/rsvp', async (req, res) => {
+    const meeting = await meetingAccess(parse(id, req.params.meetingId), req.user.id)
+    if (meeting.cancelled) throw new HttpError(409, 'Meeting is cancelled')
+    const response = parse(z.object({ response: z.enum(['accepted', 'declined', 'tentative']) }), req.body).response
+    await Meeting.updateOne(
+      { _id: meeting.id, cancelled: { $ne: true } },
+      { $set: { ['responses.' + req.user.id]: response } },
+    )
+    const audience = [...new Set([...meeting.participants.map(String), req.user.id])]
+    events.publish(audience, 'meeting', { id: meeting.id, conversation: meeting.channelConversation })
+    res.sendStatus(204)
   })
 
   return router
@@ -135,13 +152,16 @@ async function meetingFields(data, owner) {
   const startsAt = new Date(data.startsAt ?? Date.now())
   const endsAt = new Date(data.endsAt ?? startsAt.getTime() + 60 * 60_000)
   if (endsAt <= startsAt || endsAt <= new Date()) throw new HttpError(400, 'Meeting must end after it starts and in the future')
+  const reminderMinutes = data.reminderMinutes ?? 10
   return {
     title: data.title,
     video: data.video,
     lobby: data.lobby ?? Boolean(data.startsAt),
+    reminderMinutes,
     participants,
     startsAt,
     endsAt,
     ...(channelConversation && { channelConversation }),
+    reminderAt: data.startsAt ? new Date(Math.max(Date.now(), startsAt.getTime() - reminderMinutes * 60_000)) : undefined,
   }
 }

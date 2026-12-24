@@ -100,6 +100,13 @@ button:has(> svg) { display: inline-flex; align-items: center; justify-content: 
 .people-options { display: grid; gap: .3rem; max-height: 12rem; overflow: auto; padding: .15rem; }
 .people-options label { padding: .25rem; border-radius: .4rem; }
 .people-options label:hover { background: var(--hover); }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; }
+.calendar-weekday { text-align: center; font-size: .85rem; overflow: hidden; text-overflow: ellipsis; }
+.calendar-day { display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .3rem; min-height: 3.3rem; overflow: hidden; }
+.calendar-day .pill { margin: 0; }
+.calendar-day[aria-pressed=true] { border: 2px solid #2563eb; background: var(--hover); }
+.calendar-day[aria-current=date] strong { text-decoration: underline; }
+.calendar-day.outside strong { color: var(--muted); font-weight: 400; }
 .inbox { display: grid; grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr); min-height: calc(100dvh - 4rem); }
 .inbox-list { display: grid; align-content: start; gap: .75rem; padding: 1rem; border-right: 1px solid var(--border); background: var(--panel); }
 .conversation-list { display: grid; gap: .25rem; }
