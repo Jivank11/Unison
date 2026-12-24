@@ -60,3 +60,12 @@ export function visibleHistory(conversation, user) {
   const cleared = clearedAt(conversation, user)
   return cleared ? { createdAt: { $gt: cleared } } : {}
 }
+
+export async function historyClauses(ids, user) {
+  const rows = await Conversation.find({ _id: { $in: ids }, groupDeletedAt: null, ['clearedAt.' + user]: { $exists: true } })
+    .select('clearedAt').lean()
+  return [
+    { conversation: { $in: ids, $nin: rows.map(({ _id }) => _id) } },
+    ...rows.map((row) => ({ conversation: row._id, ...visibleHistory(row, user) })),
+  ]
+}

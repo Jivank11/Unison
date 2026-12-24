@@ -12,6 +12,7 @@ import { Chat } from './pages/Chat.jsx'
 import { Teams } from './pages/Teams.jsx'
 import { IncomingCall, Meetings } from './pages/Meetings.jsx'
 import { Calendar } from './pages/Calendar.jsx'
+import { FilesPage } from './pages/Files.jsx'
 import { Empty } from './components/States.jsx'
 import './styles.css'
 
@@ -70,6 +71,7 @@ function App() {
       <Route path="meetings" element={<Meetings />} />
       <Route path="meetings/:meetingId" element={<Meetings />} />
       <Route path="calendar" element={<Calendar />} />
+      <Route path="files" element={<FilesPage />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>
   </Routes>

@@ -1,20 +1,33 @@
-import { Channel, Conversation, Invitation, Meeting, Message, Team } from '../models/index.js'
+import { Attachment, Channel, Conversation, Invitation, Meeting, Message, Team } from '../models/index.js'
 
-async function purgeChannelData(channels) {
-  const conversations = await Conversation.distinct('_id', { kind: 'channel', channel: { $in: channels } })
+async function purgeConversationData(storage, conversations) {
+  const scope = { conversation: { $in: conversations } }
+  const files = Attachment.find(scope).select('key storage').lean().cursor()
+  for await (const file of files) {
+    if (file.storage === 'cloudinary' && !await Attachment.exists({ _id: { $ne: file._id }, storage: file.storage, key: file.key })) {
+      await storage.remove(file)
+    }
+    await Attachment.deleteOne({ _id: file._id, ...scope })
+  }
   await Meeting.deleteMany({ channelConversation: { $in: conversations } })
-  await Message.deleteMany({ conversation: { $in: conversations } })
+  await Message.deleteMany(scope)
+}
+
+async function purgeChannelData(storage, channels) {
+  const conversations = await Conversation.distinct('_id', { kind: 'channel', channel: { $in: channels } })
+  await purgeConversationData(storage, conversations)
   await Conversation.deleteMany({ _id: { $in: conversations }, kind: 'channel' })
 }
 
-export async function purgeDeletedTeams(now = Date.now()) {
+export async function purgeDeletedTeams(storage, now = Date.now()) {
+  if (typeof storage === 'number') { now = storage; storage = undefined }
   // Let requests authorized before deletion finish before removing their data.
   const deletedAt = { $lte: new Date(now - 60_000) }
   const teams = await Team.find({ deletedAt }).sort('deletedAt').select('_id').limit(10)
   for (const team of teams) {
     try {
       const channels = await Channel.distinct('_id', { team: team.id })
-      await purgeChannelData(channels)
+      await purgeChannelData(storage, channels)
       await Invitation.deleteMany({ team: team.id })
       await Channel.deleteMany({ team: team.id })
       await Team.deleteOne({ _id: team.id, deletedAt })
@@ -25,7 +38,7 @@ export async function purgeDeletedTeams(now = Date.now()) {
   const channels = await Channel.find({ deletedAt }).sort('deletedAt').select('_id').limit(10)
   for (const channel of channels) {
     try {
-      await purgeChannelData([channel._id])
+      await purgeChannelData(storage, [channel._id])
       await Channel.deleteOne({ _id: channel.id, deletedAt })
     } catch (error) {
       console.error('Channel deletion cleanup failed:', error.code ?? error.name)
@@ -35,8 +48,7 @@ export async function purgeDeletedTeams(now = Date.now()) {
   const conversations = await Conversation.find(independent).sort('groupDeletedAt').select('_id').limit(10)
   for (const channel of conversations) {
     try {
-      await Meeting.deleteMany({ channelConversation: channel._id })
-      await Message.deleteMany({ conversation: channel._id })
+      await purgeConversationData(storage, [channel._id])
       await Conversation.deleteOne({ ...independent, _id: channel.id })
     } catch (error) {
       console.error('Independent channel cleanup failed:', error.code ?? error.name)
@@ -44,12 +56,12 @@ export async function purgeDeletedTeams(now = Date.now()) {
   }
 }
 
-export function startTeamDeletion() {
+export function startTeamDeletion(storage) {
   let running = false
   async function run() {
     if (running) return
     running = true
-    try { await purgeDeletedTeams() }
+    try { await purgeDeletedTeams(storage) }
     catch (error) { console.error('Team deletion sweep failed:', error.code ?? error.name) }
     finally { running = false }
   }

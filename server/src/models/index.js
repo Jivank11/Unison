@@ -59,6 +59,7 @@ export const Message = model('Message', {
   conversation: ref('Conversation'),
   author: ref('User'),
   body: { type: String, maxlength: 4000, default: '' },
+  attachments: [ref('Attachment')],
   replyTo: ref('Message', false),
   pinned: Boolean,
   editedAt: Date,
@@ -66,7 +67,7 @@ export const Message = model('Message', {
   forwarded: Boolean,
   readBy: { type: Map, of: Date, select: false },
   reactions: { type: Map, of: [ref('User')], default: {} },
-}, [[{ conversation: 1, _id: -1 }], [{ conversation: 1, deletedAt: 1, createdAt: -1 }]])
+}, [[{ conversation: 1, _id: -1 }], [{ conversation: 1, deletedAt: 1, createdAt: -1 }], [{ attachments: 1, createdAt: -1 }]])
 
 export const Team = model('Team', {
   name: names(100),
@@ -90,6 +91,17 @@ export const Invitation = model('Invitation', {
   sender: ref('User'),
   status: { type: String, enum: ['pending', 'accepted', 'declined'], default: 'pending' },
 }, [[{ team: 1, user: 1 }, { unique: true }], [{ user: 1, status: 1 }]])
+
+export const Attachment = model('Attachment', {
+  owner: ref('User'),
+  conversation: ref('Conversation', false),
+  name: names(180),
+  mime: names(120),
+  size: { type: Number, required: true, min: 1 },
+  key: names(250),
+  storage: { type: String, enum: ['local', 'cloudinary'], required: true },
+  data: { type: Buffer, select: false },
+}, [[{ conversation: 1, createdAt: -1 }], [{ createdAt: 1 }], [{ storage: 1, key: 1 }]])
 
 export const Meeting = model('Meeting', {
   instant: Boolean,

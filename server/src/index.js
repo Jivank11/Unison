@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import { createAuth } from './services/auth.js'
 import { createIceConfig } from './services/ice.js'
 import { createMailer } from './services/mail.js'
+import { createStorage } from './services/storage.js'
 import { startReminders } from './services/reminders.js'
 import { backfillGeneralChannels } from './services/channels.js'
 import { startTeamDeletion } from './services/team-deletion.js'
@@ -23,9 +24,10 @@ const mail = createMailer({
   production: process.env.NODE_ENV === 'production',
 })
 
+const storage = createStorage({ cloud: Boolean(process.env.CLOUDINARY_URL) })
 await mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/unison')
 await backfillGeneralChannels()
-startTeamDeletion()
+startTeamDeletion(storage)
 
 const iceServers = createIceConfig({
   staticServers: process.env.ICE_SERVERS_JSON,
@@ -38,7 +40,7 @@ const app = createApp({
   clientOrigin,
   auth,
   sendReset: mail?.reset,
-  workspace: workspaceRoutes(events, { iceServers }),
+  workspace: workspaceRoutes(events, { iceServers, storage }),
   onSessionRevoked: events.disconnect,
   trustProxy: Number(process.env.TRUST_PROXY ?? 0),
 })

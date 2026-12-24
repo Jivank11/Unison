@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Hash, Info, Italic, MessageCirclePlus, MessagesSquare, Pencil, Phone, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, Video, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Hash, ImagePlus, Info, Italic, MessageCirclePlus, MessagesSquare, Paperclip, Pencil, Phone, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, Video, X } from 'lucide-react'
+import { FileItem } from '../components/FileItem.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { MessageReactions } from '../components/MessageReactions.jsx'
 import { GroupDetails, MessageReceipts, Panel } from '../components/ConversationDetails.jsx'
 import { MessageActions } from '../components/MessageActions.jsx'
+import { VoiceButton } from '../components/VoiceButton.jsx'
 import { badgeText } from '../hooks/useUnread.js'
 import { RichMessage } from '../components/RichMessage.jsx'
 import { ChatMenu, ConversationPreferences } from '../components/ChatMenu.jsx'
@@ -159,6 +161,9 @@ function Thread({ id, current, user, refresh }) {
   const [atBottom, setAtBottom] = useState(true)
   const [firstUnread, setFirstUnread] = useState(null)
   const initialRead = useRef(false)
+  const uploaded = useRef(new WeakMap())
+  const [files, setFiles] = useState([])
+  const [dragging, setDragging] = useState(false)
   const location = useLocation()
   const [information, setInformation] = useState(Boolean(location.state?.members))
   const [receipt, setReceipt] = useState(null)
@@ -188,6 +193,7 @@ function Thread({ id, current, user, refresh }) {
   const clear = () => navigate('/')
   const [forwarding, setForwarding] = useState(null)
   const destinations = useLoad(forwarding ? '/conversations' : null)
+  const addFiles = (items) => setFiles((selected) => [...selected, ...items].slice(0, 5))
 
   function insert(prefix, suffix = '') {
     const start = editor.current.selectionStart
@@ -362,14 +368,30 @@ function Thread({ id, current, user, refresh }) {
   async function submit(event) {
     event.preventDefault()
     const trimmed = body.trim()
-    if (sending || !trimmed) return
+    if (sending || (!trimmed && (!files.length || Boolean(edit)))) return
     setSending(true)
     try {
       if (edit) {
         if (await modify(edit, { body: trimmed }) === false) return
       } else {
-        const sent = await act(() => api.post('/conversations/' + id + '/messages', { body: trimmed, replyTo: reply?._id }))
+        const sent = await act(async () => {
+          const attachments = []
+          for (const file of files) {
+            const existing = uploaded.current.get(file)
+            if (existing) {
+              attachments.push(existing)
+              continue
+            }
+            const form = new FormData()
+            form.append('file', file)
+            const { data } = await api.post('/files/' + id, form)
+            uploaded.current.set(file, data._id)
+            attachments.push(data._id)
+          }
+          return api.post('/conversations/' + id + '/messages', { body: trimmed, replyTo: reply?._id, attachments })
+        })
         if (!sent) return
+        setFiles([])
       }
       sendTyping('')
       setBody('')
@@ -546,7 +568,9 @@ function Thread({ id, current, user, refresh }) {
                 {message.forwarded && <span>Forwarded</span>}
               </div>
               {message.replyTo && <blockquote>{original?.body ? <RichMessage text={original.body.slice(0, 120)} /> : 'Earlier message'}</blockquote>}
-              <p className={message.deletedAt ? 'muted' : ''}><span><RichMessage text={messageText} /></span>{delivery}</p>
+              {messageText && <p className={message.deletedAt ? 'muted' : ''}><span><RichMessage text={messageText} /></span>{delivery}</p>}
+              {!message.deletedAt && message.attachments?.map((file) => file && <FileItem key={file._id} file={file} />)}
+              {!messageText && <p className="message-delivery-only">{delivery}</p>}
               {!message.deletedAt && <MessageActions emojis={reactions} react={react} actions={[
                 ['Reply', Reply, () => { setEdit(null); setReply(message); editor.current.focus() }],
                 message.body && ['Forward', Forward, () => setForwarding(message)],
@@ -563,7 +587,16 @@ function Thread({ id, current, user, refresh }) {
       })}
     </div>
     {!atBottom && !pinnedOnly && <button className="jump-bottom" type="button" onClick={() => setAtBottom(true)}><ArrowDown size={16} /> Latest messages</button>}
-    <form className="composer stack" onSubmit={submit}>
+    <form className={'composer stack' + (dragging ? ' dropping' : '')} onSubmit={submit}
+      onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true) } }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files.length) return
+        event.preventDefault()
+        setDragging(false)
+        if (!edit && !sending) addFiles([...event.dataTransfer.files])
+      }}>
+      {dragging && <p role="status">Drop files to attach them</p>}
       {forwarding && <div className="line">
         <label>Forward to
           <select defaultValue="" onChange={async (event) => {
@@ -595,7 +628,7 @@ function Thread({ id, current, user, refresh }) {
               rows={1} value={body} maxLength={4000} placeholder="Write a message..."
               onChange={(event) => { setBody(event.target.value); sendTyping(event.target.value) }} />
           </div>
-          <button className="composer-send" aria-label={edit ? 'Save message' : 'Send message'} disabled={sending || !body.trim()}><Send size={16} /></button>
+          <button className="composer-send" aria-label={edit ? 'Save message' : 'Send message'} disabled={sending || (!body.trim() && (!files.length || Boolean(edit)))}><Send size={16} /></button>
         </div>
         <div className="composer-controls" role="group" aria-label="Composer tools">
           <button type="button" title="Bold" aria-label="Bold" onClick={() => insert('**', '**')}><Bold size={16} /></button>
@@ -606,8 +639,30 @@ function Thread({ id, current, user, refresh }) {
             <div className="line">{reactions.map((emoji) =>
               <button key={emoji} type="button" aria-label={'Insert ' + emoji} onClick={(event) => { event.currentTarget.closest('details').open = false; insert(emoji) }}>{emoji}</button>)}</div>
           </MenuDetails>
+          {!edit && <VoiceButton onFile={(file) => addFiles([file])} disabled={sending || files.length >= 5} />}
+          {!edit && <MenuDetails className="attachment-picker">
+            <summary title="Attachments" aria-label="Attachments"><Paperclip size={17} /></summary>
+            <div>
+              {[
+                ['Attach files', Paperclip, 'image/png,image/jpeg,image/gif,image/webp,application/pdf,.docx,.xlsx,.pptx'],
+                ['Upload images', ImagePlus, 'image/*'],
+              ].map(([label, Icon, accept]) => <label key={label} className="attachment-control">
+                <Icon size={16} />{label}
+                <input type="file" multiple accept={accept} aria-label={label} disabled={sending || files.length >= 5}
+                  onChange={(event) => {
+                    addFiles([...event.target.files])
+                    event.target.value = ''
+                    event.currentTarget.closest('details').open = false
+                  }} />
+              </label>)}
+            </div>
+          </MenuDetails>}
         </div>
       </div>
+      {!edit && files.length > 0 && <ul className="attachment-previews line">{files.map((file, index) =>
+        <li className="line" key={index}><Paperclip size={14} /><span>{file.name}</span>
+          <button type="button" aria-label={'Remove ' + file.name} disabled={sending}
+            onClick={() => setFiles((items) => items.filter((_, position) => position !== index))}><X size={14} /></button></li>)}</ul>}
     </form>
   </section>
 }

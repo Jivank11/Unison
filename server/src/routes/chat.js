@@ -1,12 +1,12 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { Channel, Conversation, Message, Team, User } from '../models/index.js'
+import { Attachment, Channel, Conversation, Message, Team, User } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, clearedAt, conversationAccess, conversationAudience, conversationFilter, includes, isChannel, same, searchTerm, visibleHistory } from '../services/access.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🙌', '😢', '👏']
-const shape = (query) => query.populate('author', cardFields)
+const shape = (query) => query.populate('author', cardFields).populate({ path: 'attachments', select: 'name size mime createdAt' })
 
 export function chatRoutes(events) {
   const router = Router()
@@ -267,7 +267,12 @@ export function chatRoutes(events) {
   })
 
   router.post('/conversations/:conversationId/messages', async (req, res) => {
-    const input = parse(z.object({ body: text(4000), replyTo: id.optional() }), req.body)
+    const input = parse(z.object({
+      body: z.string().trim().max(4000).default(''),
+      replyTo: id.optional(),
+      attachments: z.array(id).max(5).default([]),
+    }), req.body)
+    if (!input.body && !input.attachments.length) throw new HttpError(400, 'Write a message or attach a file')
     if (input.replyTo && !await Message.exists({
       ...visibleHistory(req.conversation, req.user.id),
       _id: input.replyTo,
@@ -275,6 +280,14 @@ export function chatRoutes(events) {
       deletedAt: null,
     })) {
       throw new HttpError(400, 'Reply target was not found')
+    }
+    if (input.attachments.length && await Attachment.countDocuments({
+      ...visibleHistory(req.conversation, req.user.id),
+      _id: { $in: input.attachments },
+      owner: req.user.id,
+      conversation: req.conversation.id,
+    }) !== input.attachments.length) {
+      throw new HttpError(400, 'Invalid attachments')
     }
     const audience = await conversationAudience(req.conversation)
     if (!includes(audience, req.user.id)) throw new HttpError(403, 'You no longer belong to this conversation')
@@ -319,7 +332,7 @@ export function chatRoutes(events) {
     if (input.body || input.remove) {
       if (!same(message.author, req.user.id)) throw new HttpError(403, 'Only the author may change this message')
       if (input.body) update.$set = { body: input.body, editedAt: new Date() }
-      if (input.remove) update.$set = { deletedAt: new Date(), body: '', pinned: false, reactions: {} }
+      if (input.remove) update.$set = { deletedAt: new Date(), body: '', attachments: [], pinned: false, reactions: {} }
     } else if (input.pinned !== undefined) update.$set = { pinned: input.pinned }
     else if (input.emoji) {
       const index = emojis.indexOf(input.emoji)
