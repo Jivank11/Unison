@@ -1,4 +1,4 @@
-import { Channel, Conversation, Team } from '../models/index.js'
+import { Channel, Conversation, Meeting, Team } from '../models/index.js'
 
 export const generalName = /^general$/i
 
@@ -30,5 +30,13 @@ export async function backfillGeneralChannels() {
   for await (const team of teams) {
     const channel = await ensureGeneralChannel(team)
     if (!await Conversation.exists({ channel: channel.id })) await channelConversation(channel, team.owner)
+  }
+}
+
+export async function restrictChannelMeetings(events, conversation, allowed) {
+  const meetings = await Meeting.find({ channelConversation: conversation, endsAt: { $gt: new Date() }, cancelled: { $ne: true } }).select('_id')
+  for (const meeting of meetings) {
+    events.restrictMeeting(meeting.id, allowed.map(String))
+    if (!allowed.length) await Meeting.updateOne({ _id: meeting.id }, { $set: { cancelled: true } })
   }
 }

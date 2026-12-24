@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { Conversation } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, same } from '../services/access.js'
+import { restrictChannelMeetings } from '../services/channels.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const active = { kind: 'independent', groupDeletedAt: null }
@@ -77,6 +78,7 @@ export function independentChannelRoutes(events) {
     const channel = await Conversation.findOneAndUpdate(ownerFilter(req), { $set: { groupDeletedAt: new Date() } })
     if (!channel) throw new HttpError(404, 'Channel not found')
     publish(events, channel, { removed: true })
+    await restrictChannelMeetings(events, channel.id, [])
     res.sendStatus(204)
   })
 
@@ -113,4 +115,5 @@ async function removeMember(req, events, user, filter) {
   if (!channel) throw new HttpError(404, 'Channel member not found')
   publish(events, channel)
   events.publish([user], 'conversation', { id: channel.id, removed: true, independent: true })
+  await restrictChannelMeetings(events, channel.id, channel.members)
 }

@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import mongoose from 'mongoose'
 import { createApp } from './app.js'
 import { createAuth } from './services/auth.js'
+import { createIceConfig } from './services/ice.js'
 import { createMailer } from './services/mail.js'
 import { backfillGeneralChannels } from './services/channels.js'
 import { startTeamDeletion } from './services/team-deletion.js'
@@ -25,13 +26,18 @@ await mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/uni
 await backfillGeneralChannels()
 startTeamDeletion()
 
+const iceServers = createIceConfig({
+  staticServers: process.env.ICE_SERVERS_JSON,
+  turnUrls: process.env.TURN_URLS,
+  turnSecret: process.env.TURN_SHARED_SECRET,
+})
 const events = createRealtime({ auth, origin: clientOrigin })
 const app = createApp({
   readiness: async () => mongoose.connection.readyState === 1,
   clientOrigin,
   auth,
   sendReset: mail?.reset,
-  workspace: workspaceRoutes(events),
+  workspace: workspaceRoutes(events, { iceServers }),
   onSessionRevoked: events.disconnect,
   trustProxy: Number(process.env.TRUST_PROXY ?? 0),
 })

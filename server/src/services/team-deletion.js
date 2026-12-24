@@ -1,7 +1,8 @@
-import { Channel, Conversation, Invitation, Message, Team } from '../models/index.js'
+import { Channel, Conversation, Invitation, Meeting, Message, Team } from '../models/index.js'
 
 async function purgeChannelData(channels) {
   const conversations = await Conversation.distinct('_id', { kind: 'channel', channel: { $in: channels } })
+  await Meeting.deleteMany({ channelConversation: { $in: conversations } })
   await Message.deleteMany({ conversation: { $in: conversations } })
   await Conversation.deleteMany({ _id: { $in: conversations }, kind: 'channel' })
 }
@@ -34,6 +35,7 @@ export async function purgeDeletedTeams(now = Date.now()) {
   const conversations = await Conversation.find(independent).sort('groupDeletedAt').select('_id').limit(10)
   for (const channel of conversations) {
     try {
+      await Meeting.deleteMany({ channelConversation: channel._id })
       await Message.deleteMany({ conversation: channel._id })
       await Conversation.deleteOne({ ...independent, _id: channel.id })
     } catch (error) {

@@ -1,17 +1,22 @@
 import { Server } from 'socket.io'
 import { id } from '../middleware/http.js'
 import { conversationAccess, conversationAudience } from '../services/access.js'
+import { meetingSignaling } from './meetings.js'
 
 const room = (user) => 'user:' + user
 
 export function createRealtime({ auth, origin }) {
   let io
+  let meetings
   const presence = new Map()
 
   const events = {
     online: (user) => presence.has(String(user)),
     publish(users, event, payload) {
       if (users.length) io?.to(users.map(room)).emit(event, payload)
+    },
+    restrictMeeting(meetingId, users) {
+      meetings?.restrict(meetingId, users)
     },
     disconnect(user, session) {
       io?.in(session ? 'session:' + session : room(user)).disconnectSockets(true)
@@ -22,6 +27,7 @@ export function createRealtime({ auth, origin }) {
         allowRequest: (request, callback) => callback(null, origin ? (!request.headers.origin || request.headers.origin === origin) : true),
         maxHttpBufferSize: 48_000,
       })
+      meetings = meetingSignaling(io)
 
       io.use(async (socket, next) => {
         try {
@@ -53,6 +59,7 @@ export function createRealtime({ auth, origin }) {
             socket.disconnect(true)
           }
         })
+        meetings.register(socket)
 
         let lastTyping = 0
         let typing = null

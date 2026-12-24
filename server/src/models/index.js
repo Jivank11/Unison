@@ -90,3 +90,22 @@ export const Invitation = model('Invitation', {
   sender: ref('User'),
   status: { type: String, enum: ['pending', 'accepted', 'declined'], default: 'pending' },
 }, [[{ team: 1, user: 1 }, { unique: true }], [{ user: 1, status: 1 }]])
+
+export const Meeting = model('Meeting', {
+  instant: Boolean,
+  title: names(120),
+  owner: ref('User'),
+  participants: [ref('User')],
+  startsAt: Date,
+  endsAt: Date,
+  channelConversation: ref('Conversation', false),
+  video: { type: Boolean, default: true },
+  lobby: { type: Boolean, default: false },
+  removed: [ref('User')],
+  cancelled: Boolean,
+  joined: [ref('User')],
+}, [
+  [{ participants: 1, startsAt: 1 }],
+  [{ instant: 1, createdAt: 1, endsAt: 1 }],
+  [{ channelConversation: 1, endsAt: 1 }, { sparse: true }],
+])

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { Channel, Conversation, Invitation, Team } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, includes, same, teamAccess } from '../services/access.js'
-import { channelConversation, ensureGeneralChannel, generalName } from '../services/channels.js'
+import { channelConversation, ensureGeneralChannel, generalName, restrictChannelMeetings } from '../services/channels.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const managers = ['owner', 'admin']
@@ -148,6 +148,7 @@ export function teamRoutes(events) {
       const removed = channelAudience(req.team, channel).filter((user) => !includes(allowed, user))
       events.publish(allowed, 'conversation', { id: room.id })
       events.publish(removed, 'conversation', { id: room.id, removed: true })
+      await restrictChannelMeetings(events, room.id, allowed)
     }
     events.publish(req.team.members.map((member) => member.user), 'team', { id: req.team.id })
     res.json(updated)
@@ -162,7 +163,10 @@ export function teamRoutes(events) {
     }
     publishTeam(events, req.team)
     const room = await Conversation.findOne({ channel: channel.id }).select('_id')
-    if (room) events.publish(channelAudience(req.team, channel), 'conversation', { id: room.id, removed: true })
+    if (room) {
+      events.publish(channelAudience(req.team, channel), 'conversation', { id: room.id, removed: true })
+      await restrictChannelMeetings(events, room.id, [])
+    }
     res.sendStatus(204)
   })
 
@@ -233,6 +237,7 @@ async function publishChannelRemoval(events, team, user) {
     const channel = targets.get(String(room.channel))
     const visible = channelAudience(team, channel)
     events.publish(audience.filter((memberId) => includes(visible, memberId)), 'conversation', { id: String(room._id), removed: true })
+    await restrictChannelMeetings(events, room._id, user ? visible.filter((memberId) => !same(memberId, user)) : [])
   }
 }
 
