@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Hash, Info, Italic, MessageCirclePlus, MessagesSquare, Pencil, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Hash, Info, Italic, MessageCirclePlus, MessagesSquare, Pencil, Phone, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, Video, X } from 'lucide-react'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { MessageReactions } from '../components/MessageReactions.jsx'
 import { GroupDetails, MessageReceipts, Panel } from '../components/ConversationDetails.jsx'
@@ -222,7 +222,18 @@ function Thread({ id, current, user, refresh }) {
   const privateChannel = Boolean(team && current?.private)
   const channelMembers = (current?.members || []).filter(Boolean)
   const channelMemberCount = privateChannel ? channelMembers.length : team?.memberCount
+  const calls = useLoad(channel ? '/meetings?conversation=' + id : null)
+  const channelCall = calls.data?.[0]
   const [teamRoster, showTeamRoster] = useState(false)
+  const [calling, setCalling] = useState(false)
+  useEvent('meeting', (event) => {
+    if (channel && (event.conversation === id || event.id === channelCall?._id)) calls.reload()
+  })
+  useEffect(() => {
+    if (!channelCall) return
+    const timeout = setTimeout(calls.reload, Math.max(100, Date.parse(channelCall.endsAt) - Date.now() + 100))
+    return () => clearTimeout(timeout)
+  }, [channelCall, calls.reload])
   const partner = current?.kind === 'direct' && current.members.find((member) => member?._id !== user.id)
   const desktop = useSyncExternalStore(subscribeToDesktopHeader, () => desktopHeader().matches)
   const headerProfile = group ? { name: title } : partner
@@ -370,6 +381,17 @@ function Thread({ id, current, user, refresh }) {
     }
   }
 
+  async function call(video) {
+    if (calling) return
+    setCalling(true)
+    try {
+      const response = await act(() => api.post('/meetings', { title, video, conversation: id }))
+      if (response) navigate('/meetings/' + response.data._id)
+    } finally {
+      setCalling(false)
+    }
+  }
+
   function fromMenu(event, action) {
     const menu = event.currentTarget.closest('details')
     menu.open = false
@@ -413,6 +435,8 @@ function Thread({ id, current, user, refresh }) {
         </div>
       </div>
       <div className="line desktop-thread-actions">
+        {channelCall && <Link className="channel-join" to={'/meetings/' + channelCall._id}>Join call</Link>}
+        {current && [false, true].map((video) => <button key={String(video)} type="button" disabled={calling} title={video ? 'Video call' : 'Audio call'} aria-label={video ? 'Video call' : 'Audio call'} onClick={() => call(video)}>{video ? <Video size={17} /> : <Phone size={17} />}</button>)}
         <button type="button" aria-pressed={searchOpen} aria-label="Search conversation" onClick={() => setSearchOpen(!searchOpen)}><Search size={18} /></button>
         {current && <ChatMenu conversation={current} reload={refresh} onMembers={viewMembers} onClear={clear} />}
         <button type="button" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(!pinnedOnly)}>{pinnedOnly ? 'All messages' : 'Pinned'}</button>
@@ -420,6 +444,11 @@ function Thread({ id, current, user, refresh }) {
       <MenuDetails className="mobile-thread-menu">
         <summary aria-label="Conversation options"><Ellipsis size={22} /></summary>
         <div className="mobile-panel">
+          {channelCall && <button type="button" onClick={(event) => fromMenu(event, () => navigate('/meetings/' + channelCall._id))}>Join call</button>}
+          {current && <>
+            <button type="button" disabled={calling} onClick={(event) => fromMenu(event, () => call(false))}><Phone size={17} />Audio call</button>
+            <button type="button" disabled={calling} onClick={(event) => fromMenu(event, () => call(true))}><Video size={17} />Video call</button>
+          </>}
           <button type="button" onClick={(event) => fromMenu(event, () => setSearchOpen(!searchOpen))}><Search size={17} />Search messages</button>
           <button type="button" onClick={(event) => fromMenu(event, () => setPinnedOnly(!pinnedOnly))}><Pin size={17} />{pinnedOnly ? 'All messages' : 'View pinned messages'}</button>
           {current && <>

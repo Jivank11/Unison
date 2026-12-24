@@ -78,6 +78,23 @@ button:has(> svg) { display: inline-flex; align-items: center; justify-content: 
 .line select { width: auto; }
 .danger { background: #942d3a; border-color: #942d3a; color: #fff; }
 .danger:hover { background: #76202b; color: #fff; }
+.videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; min-width: 0; }
+.video-tile { min-height: 10rem; position: relative; overflow: hidden; background: #0b1529; border-radius: .65rem; }
+.video-tile video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
+.video-tile figcaption { position: absolute; bottom: .35rem; left: .4rem; color: white; background: #0009; padding: .2rem .45rem; border-radius: .3rem; }
+.call-stage { color-scheme: dark; background: #0f1d38; color: #edf4ff; border-radius: 1rem; padding: clamp(.65rem, 2vw, 1.25rem); --surface: #1a2f57; --hover: #254175; --border: #38588f; --error: #ffb2b2; }
+.call-stage audio { max-width: 100%; }
+.call-controls { padding-top: .85rem; border-top: 1px solid var(--border); justify-content: center; }
+.call-controls [aria-pressed=true] { border-color: #7eb8ff; }
+.call-count { background: #1e3a6e; border: 1px solid #38588f; border-radius: 1rem; padding: .2rem .65rem; font-size: .85rem; }
+.call-participants summary { cursor: pointer; width: fit-content; }
+.call-participants summary svg { display: inline-block; vertical-align: text-bottom; }
+.call-participants ul { padding: .5rem 1.5rem; }
+.recording-indicator { padding: .45rem .65rem; border-left: .2rem solid #ff8f91; color: #ffd5d5; }
+.incoming-call { position: fixed; right: 1rem; top: 4.6rem; z-index: 9; max-width: calc(100vw - 2rem); width: 22rem; color: #ebf3ff; background: #132a57; border: 1px solid #3960a3; border-radius: .9rem; padding: 1rem; box-shadow: 0 .9rem 2.5rem #0004; animation: incoming .2s ease-out; }
+.incoming-call .primary { padding: .5rem .85rem; border-radius: .6rem; }
+.incoming-call button { color: #142b54; }
+.call-symbol { display: grid; place-items: center; background: #1f4587; color: #93c5fd; width: 2.6rem; height: 2.6rem; border-radius: 50%; }
 .people { display: grid; gap: .45rem; min-width: 0; }
 .people legend { font-size: .9rem; font-weight: 650; }
 .people-options { display: grid; gap: .3rem; max-height: 12rem; overflow: auto; padding: .15rem; }
@@ -123,8 +140,9 @@ button:has(> svg) { display: inline-flex; align-items: center; justify-content: 
 .desktop-thread-actions > button { min-height: 2.1rem; padding: .28rem .55rem; }
 .group-title, .group-count { display: block; border: 0; padding: 0; background: transparent; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-count { font-size: .74rem; }
-.group-title:hover, .group-count:hover, .receipt-control:hover, .channel-team-link:hover { background: transparent; text-decoration: underline; }
+.group-title:hover, .group-count:hover, .receipt-control:hover, .channel-team-link:hover, .channel-join:hover { background: transparent; text-decoration: underline; }
 .channel-team-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; color: var(--accent); }
+.channel-join { color: var(--accent); font-weight: 650; }
 .chat-presence { min-height: 1em; }
 .typing-dots { display: inline-flex; gap: .15em; margin-left: .3em; vertical-align: middle; }
 .typing-dots i { width: .22em; height: .22em; border-radius: 100%; background: currentColor; animation: typing-dot .95s ease-in-out infinite alternate; }
@@ -256,6 +274,9 @@ body:has(.workspace[data-theme="dark"]) .floating-message-menu { background: #12
   .mobile-links a { padding: .55rem .6rem; display: flex; gap: .65rem; align-items: center; border-radius: .4rem; }
   .mobile-links a.active { background: var(--hover); color: var(--accent); font-weight: 700; }
   .connection-banner { margin: .4rem .6rem; }
+  .incoming-call { top: auto; bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .call-controls { justify-content: flex-start; }
+  .call-controls button { font-size: .86rem; }
   .inbox { display: block; min-height: 0; }
   .inbox:not(.inbox-selected) .thread-welcome, .inbox-selected .inbox-list { display: none; }
   .workspace:has(.inbox-selected) .content { height: calc(100dvh - var(--mobile-top)); display: flex; flex-direction: column; }
