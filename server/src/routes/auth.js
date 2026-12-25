@@ -1,9 +1,10 @@
-import { Router } from 'express'
+import { Router, raw } from 'express'
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { Session, User } from '../models/index.js'
-import { HttpError, parse, text } from '../middleware/http.js'
+import { HttpError, id, parse, text } from '../middleware/http.js'
 import { comparePassword, digest, hashPassword, publicUser, resetToken } from '../services/auth.js'
+import { detectImage } from '../services/images.js'
 
 const email = z.email().max(254).transform((value) => value.toLowerCase())
 const password = z.string().min(10).max(72).refine((value) => Buffer.byteLength(value) <= 72, 'Password exceeds 72 bytes')
@@ -77,6 +78,17 @@ export function authRoutes(auth, sendReset, onSessionRevoked = () => {}) {
     req.user.set(parse(profile, req.body))
     await req.user.save()
     res.json(publicUser(req.user))
+  })
+  router.put('/me/avatar', raw({ type: 'image/*', limit: '1mb' }), async (req, res) => {
+    const mime = await detectImage(Buffer.isBuffer(req.body) ? req.body : null)
+    const avatar = '/auth/avatars/' + req.user.id + '?v=' + Date.now()
+    await User.updateOne({ _id: req.user.id }, { avatar, avatarData: req.body, avatarMime: mime })
+    res.json({ ...publicUser(req.user), avatar })
+  })
+  router.get('/avatars/:userId', async (req, res) => {
+    const user = await User.findOne({ _id: parse(id, req.params.userId), disabled: false }).select('+avatarData +avatarMime')
+    if (!user?.avatarData) throw new HttpError(404, 'Profile image not found')
+    res.type(user.avatarMime).send(user.avatarData)
   })
   router.post('/logout', async (req, res) => {
     await Session.deleteOne({ _id: req.session.id })

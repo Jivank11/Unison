@@ -128,7 +128,7 @@ function TeamSummary({ team, role, open }) {
 
 function TeamAvatar({ team }) {
   const words = team.name.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)
-  return <Avatar user={{ name: words?.join(' ') || team.name }} />
+  return <Avatar user={{ ...team, name: words?.join(' ') || team.name }} />
 }
 
 function TeamMenu({ team, role, open }) {
@@ -243,7 +243,15 @@ function TeamDialog({ team, mode, user, open, close, reload, navigate, active })
     const fields = { name: form.get('name').trim(), description: form.get('description') }
     if (!fields.name) { setError('Enter a team name.'); return }
     if (!team) fields.members = selected
-    void run(() => team ? api.patch(path, fields) : api.post('/teams', fields), team ? 'Team updated' : 'Team created', (response) => {
+    const photo = form.get('avatar')
+    if (photo?.size > 1024 * 1024) { setError('Choose a team picture up to 1 MB.'); return }
+    let payload = fields
+    if (photo?.size) {
+      payload = new FormData()
+      payload.set('team', JSON.stringify(fields))
+      payload.set('avatar', photo)
+    }
+    void run(() => team ? api.patch(path, payload) : api.post('/teams', payload), team ? 'Team updated' : 'Team created', (response) => {
       close()
       if (!team) navigate(teamPath(response.data))
     })
@@ -286,6 +294,7 @@ function TeamDialog({ team, mode, user, open, close, reload, navigate, active })
     {(mode === 'create' || mode === 'edit') && <form className="stack" onSubmit={submitTeam}>
       <label>Team name<input name="name" required maxLength={100} defaultValue={team?.name} /></label>
       <label>Description (optional)<textarea name="description" maxLength={500} defaultValue={team?.description} /></label>
+      <label>Team picture (optional)<input name="avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp" /></label>
       {!team && <People selected={selected} onChange={setSelected} exclude={excluded} legend="Members" />}
       {errorMessage}
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : team ? 'Save changes' : 'Create team'}</button>

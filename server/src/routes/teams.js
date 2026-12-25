@@ -1,15 +1,24 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { Types } from 'mongoose'
 import { z } from 'zod'
 import { Channel, Conversation, Invitation, Team } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, includes, same, teamAccess } from '../services/access.js'
 import { channelConversation, ensureGeneralChannel, generalName, restrictChannelMeetings } from '../services/channels.js'
+import { detectImage } from '../services/images.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const managers = ['owner', 'admin']
 const teamInput = z.object({ name: text(100), description: z.string().trim().max(500).default('') })
 const membersInput = z.object({ members: z.array(id).max(100).default([]) })
+const pictureUpload = multer({ limits: { files: 1, fields: 1, fileSize: 1024 * 1024 } }).single('avatar')
+const upload = (req, res, next) => pictureUpload(req, res, (error) => {
+  if (!error) return next()
+  if (error.code === 'LIMIT_FILE_SIZE') return next(new HttpError(413, 'Choose a team picture up to 1 MB'))
+  if (error instanceof multer.MulterError) return next(new HttpError(400, 'Invalid team picture upload'))
+  next(error)
+})
 const channelInput = z.object({ name: text(100), private: z.boolean().default(false), members: z.array(id).max(100).default([]) })
 
 export function teamRoutes(events) {
@@ -19,16 +28,19 @@ export function teamRoutes(events) {
     res.json(await Team.find({ deletedAt: null, 'members.user': req.user.id }).sort('name'))
   })
 
-  router.post('/teams', async (req, res) => {
-    const roster = await newMembers(req, parse(membersInput, req.body).members)
-    const team = await Team.create({
-      ...parse(teamInput, req.body),
+  router.post('/teams', upload, async (req, res) => {
+    const input = teamFields(req)
+    const roster = await newMembers(req, parse(membersInput, input).members)
+    const team = new Team({
+      ...parse(teamInput, input),
       owner: req.user.id,
       members: [{ user: req.user.id, role: 'owner' }, ...roster],
     })
+    team.set(await avatarFields(req, team.id))
+    await team.save()
     await channelConversation(await ensureGeneralChannel(team), team.owner)
     publishTeam(events, team)
-    res.status(201).json(team)
+    res.status(201).json(publicTeam(team))
   })
 
   router.get('/invitations', async (req, res) => {
@@ -81,16 +93,25 @@ export function teamRoutes(events) {
     res.json({ team: req.team, role: req.role, channels: data })
   })
 
+  router.get('/teams/:teamId/avatar', async (req, res) => {
+    const team = await Team.findOne({ _id: req.team.id, deletedAt: null }).select('+avatarData +avatarMime')
+    if (!team?.avatarData) throw new HttpError(404, 'Team picture not found')
+    res.type(team.avatarMime).send(team.avatarData)
+  })
+
   router.get('/teams/:teamId/members', async (req, res) => {
     await req.team.populate('members.user', cardFields)
     res.json(req.team.members)
   })
 
-  router.patch('/teams/:teamId', requireOwner, async (req, res) => {
-    const team = await Team.findOneAndUpdate(ownerScope(req), { $set: parse(teamInput, req.body) }, { returnDocument: 'after' })
+  router.patch('/teams/:teamId', requireOwner, upload, async (req, res) => {
+    const team = await Team.findOneAndUpdate(ownerScope(req), { $set: {
+      ...parse(teamInput, teamFields(req)),
+      ...await avatarFields(req, req.team.id),
+    } }, { returnDocument: 'after' })
     if (!team) throw new HttpError(404, 'Team not found')
     publishTeam(events, team)
-    res.json(team)
+    res.json(publicTeam(team))
   })
 
   router.post('/teams/:teamId/members', requireOwner, async (req, res) => {
@@ -103,7 +124,7 @@ export function teamRoutes(events) {
     if (!team) throw new HttpError(404, 'Team not found')
     await Invitation.deleteMany({ team: team.id, user: { $in: roster.map((member) => member.user) }, status: 'pending' })
     publishTeam(events, team, { invitationsChanged: true })
-    res.json(team)
+    res.json(publicTeam(team))
   })
 
   router.delete('/teams/:teamId/membership', async (req, res) => {
@@ -214,6 +235,28 @@ function requireManager(req, _res, next) {
 }
 
 const ownerScope = (req) => ({ _id: req.team.id, owner: req.user.id, deletedAt: null })
+
+function teamFields(req) {
+  if (!req.is('multipart/form-data')) return req.body
+  try { return JSON.parse(req.body.team) }
+  catch { throw new HttpError(400, 'Team details are required') }
+}
+
+async function avatarFields(req, team) {
+  if (!req.file) return {}
+  return {
+    avatar: '/teams/' + team + '/avatar?v=' + Date.now(),
+    avatarData: req.file.buffer,
+    avatarMime: await detectImage(req.file.buffer),
+  }
+}
+
+function publicTeam(team) {
+  const data = team.toJSON()
+  delete data.avatarData
+  delete data.avatarMime
+  return data
+}
 
 async function newMembers(req, values) {
   const ids = await activeUsers(values.filter((value) => !same(value.toLowerCase(), req.user.id)))

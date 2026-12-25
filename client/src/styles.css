@@ -57,6 +57,7 @@ button:has(> svg) { display: inline-flex; align-items: center; justify-content: 
 [data-theme=dark] .profile-menu { --fg: #ebf2fd; }
 .profile-menu button { justify-content: start; border: 0; text-align: left; }
 .avatar { display: inline-grid; place-items: center; width: 2.15rem; height: 2.15rem; flex: 0 0 2.15rem; border-radius: 50%; overflow: hidden; background: #cfe2fc; color: #143673; font-size: .8rem; font-weight: 750; text-transform: uppercase; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
 .rail { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: .2rem; padding: .7rem .35rem; background: var(--surface); border-right: 1px solid var(--border); overflow: hidden auto; }
 .workspace[data-rail-hidden="true"] > .rail { padding-inline: 0; border-right: 0; overflow: hidden; }
 .rail a { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .6rem .2rem; border-radius: .65rem; color: var(--muted); font-size: .79rem; transition: background-color .16s ease, color .16s ease; }

@@ -1,8 +1,9 @@
-import { Router } from 'express'
+import { Router, raw } from 'express'
 import { z } from 'zod'
 import { Attachment, Channel, Conversation, Message, Team, User } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, clearedAt, conversationAccess, conversationAudience, conversationFilter, includes, isChannel, same, searchTerm, visibleHistory } from '../services/access.js'
+import { detectImage } from '../services/images.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🙌', '😢', '👏']
@@ -36,6 +37,7 @@ export function chatRoutes(events) {
     if (view === 'pinned') filter.pinnedBy = user
     const conversations = await Conversation.aggregate([
       { $match: filter },
+      { $unset: ['avatarData', 'avatarMime'] },
       { $addFields: { pinned: { $in: [user, { $ifNull: ['$pinnedBy', []] }] } } },
       { $sort: { pinned: -1, updatedAt: -1 } },
       { $lookup: {
@@ -137,6 +139,35 @@ export function chatRoutes(events) {
       $pull: { archivedBy: req.user._id },
     }, { timestamps: false })
     events.publish([req.user.id], 'conversation', { id: req.conversation.id, clearedAt: cutoff })
+    res.sendStatus(204)
+  })
+
+  router.get('/conversations/:conversationId/avatar', async (req, res) => {
+    if (req.conversation.kind !== 'group') throw new HttpError(404, 'Group picture not found')
+    const group = await Conversation.findOne({ _id: req.conversation.id, groupDeletedAt: null }).select('+avatarData +avatarMime')
+    if (!group?.avatarData) throw new HttpError(404, 'Group picture not found')
+    res.type(group.avatarMime).send(group.avatarData)
+  })
+
+  router.put('/conversations/:conversationId/avatar', raw({ type: 'image/*', limit: '1mb' }), async (req, res) => {
+    const group = req.conversation
+    if (group.kind !== 'group') throw new HttpError(404, 'Group not found')
+    if (!same(group.creator, req.user.id) && !includes(group.groupAdmins, req.user.id)) {
+      throw new HttpError(403, 'Group management permission required')
+    }
+    const mime = await detectImage(Buffer.isBuffer(req.body) ? req.body : null)
+    const result = await Conversation.updateOne({
+      _id: group.id,
+      groupDeletedAt: null,
+      members: req.user._id,
+      $or: [{ creator: req.user._id }, { groupAdmins: req.user._id }],
+    }, { $set: {
+      avatar: '/conversations/' + group.id + '/avatar?v=' + Date.now(),
+      avatarData: req.body,
+      avatarMime: mime,
+    } }, { timestamps: false })
+    if (!result.matchedCount) throw new HttpError(403, 'Group management permission required')
+    events.publish(group.members, 'conversation', { id: group.id })
     res.sendStatus(204)
   })
 

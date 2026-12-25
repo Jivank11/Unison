@@ -52,9 +52,11 @@ export function IndependentChannels() {
     <LoadState result={list} />
     {list.data && !shown.length && <p className="muted">{channels.length ? 'No matching channels.' : 'No channels yet. Create one to work with people across teams.'}</p>}
     <ul className="teams-list">{shown.map((channel) => <li className="card team-tile independent-channel" key={channel._id}>
-      <span className="avatar" aria-hidden="true"><Hash size={22} /></span>
+      {channel.avatar ? <Avatar user={{ ...channel, name: channel.title }} /> : <span className="avatar" aria-hidden="true"><Hash size={22} /></span>}
       <div className="team-tile-text">
-        <Link className="team-tile-name" to={'/chat/' + channel._id}>{channel.title}</Link>
+        <Link className="team-tile-name" to={'/chat/' + channel._id}>
+          {channel.avatar && <Hash className="channel-card-icon" size={17} aria-hidden="true" />}{channel.title}
+        </Link>
         <div className="team-summary">
           <button type="button" onClick={() => show('members', channel._id)}><Users size={15} />{countLabel(channel.memberCount)}</button>
           <span aria-hidden="true">·</span><span>{roles[channel.role]}</span>
@@ -104,7 +106,15 @@ function ChannelDialog({ mode, channel, user, close, reload, show }) {
     const fields = { title: form.get('title').trim(), description: form.get('description') }
     if (!fields.title) { setError('Enter a channel name.'); return }
     if (mode === 'create') fields.members = members
-    void run(() => mode === 'create' ? api.post('/channels', fields) : api.patch(path, fields),
+    const photo = form.get('avatar')
+    if (photo?.size > 1024 * 1024) { setError('Choose a channel picture up to 1 MB.'); return }
+    let payload = fields
+    if (photo?.size) {
+      payload = new FormData()
+      payload.set('channel', JSON.stringify(fields))
+      payload.set('avatar', photo)
+    }
+    void run(() => mode === 'create' ? api.post('/channels', payload) : api.patch(path, payload),
       mode === 'create' ? 'Channel created' : 'Channel updated')
   }
 
@@ -113,6 +123,7 @@ function ChannelDialog({ mode, channel, user, close, reload, show }) {
     {(mode === 'create' || mode === 'edit') && <form className="stack" onSubmit={save}>
       <label>Channel name<input name="title" required maxLength={100} defaultValue={channel?.title} /></label>
       <label>Description (optional)<textarea name="description" maxLength={500} defaultValue={channel?.description} /></label>
+      <label>Channel picture (optional)<input name="avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp" /></label>
       {mode === 'create' && <People selected={members} onChange={setMembers} exclude={[user.id]} legend="Channel members" />}
       {issue}
       <button className="primary" type="submit" disabled={busy}>{mode === 'create' ? 'Create Channel' : 'Save changes'}</button>

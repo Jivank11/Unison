@@ -1,14 +1,23 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
 import { Conversation } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, same } from '../services/access.js'
 import { restrictChannelMeetings } from '../services/channels.js'
+import { detectImage } from '../services/images.js'
 import { unreadByConversation } from '../services/unread.js'
 
 const active = { kind: 'independent', groupDeletedAt: null }
 const input = z.object({ title: text(100), description: z.string().trim().max(500).default('') })
 const rosterInput = z.object({ members: z.array(id).max(100).default([]) })
+const picture = multer({ limits: { files: 1, fields: 1, fileSize: 1024 * 1024 } }).single('avatar')
+const upload = (req, res, next) => picture(req, res, (error) => {
+  if (!error) return next()
+  if (error.code === 'LIMIT_FILE_SIZE') return next(new HttpError(413, 'Choose a channel picture up to 1 MB'))
+  if (error instanceof multer.MulterError) return next(new HttpError(400, 'Invalid channel picture upload'))
+  next(error)
+})
 
 export function independentChannelRoutes(events) {
   const router = Router()
@@ -16,21 +25,24 @@ export function independentChannelRoutes(events) {
   router.get('/channels', async (req, res) => {
     const filter = { ...active, members: req.user._id }
     const [channels, counts] = await Promise.all([
-      Conversation.find(filter).select('title description members creator').sort('title'),
+      Conversation.find(filter).select('title description members creator avatar').sort('title'),
       unreadByConversation(filter, req.user._id),
     ])
     const unread = new Map(counts.map(({ _id, total }) => [String(_id), total]))
     res.json(channels.map((channel) => summary(channel, req.user.id, unread.get(channel.id) || 0)))
   })
 
-  router.post('/channels', async (req, res) => {
-    const { members } = parse(rosterInput, req.body)
-    const channel = await Conversation.create({
-      ...parse(input, req.body),
+  router.post('/channels', upload, async (req, res) => {
+    const fields = requestFields(req)
+    const { members } = parse(rosterInput, fields)
+    const channel = new Conversation({
+      ...parse(input, fields),
       kind: 'independent',
       creator: req.user.id,
       members: await activeUsers([req.user.id, ...members]),
     })
+    channel.set(await image(req, channel.id))
+    await channel.save()
     publish(events, channel)
     res.status(201).json(summary(channel, req.user.id))
   })
@@ -48,8 +60,17 @@ export function independentChannelRoutes(events) {
     res.json(summary(req.channel, req.user.id))
   })
 
-  router.patch(path, ownerOnly, async (req, res) => {
-    const updated = await Conversation.findOneAndUpdate(ownerFilter(req), { $set: parse(input, req.body) }, { returnDocument: 'after' })
+  router.get(path + '/avatar', async (req, res) => {
+    const channel = await Conversation.findOne({ ...active, _id: req.channel.id, members: req.user.id }).select('+avatarData +avatarMime')
+    if (!channel?.avatarData) throw new HttpError(404, 'Channel picture not found')
+    res.type(channel.avatarMime).send(channel.avatarData)
+  })
+
+  router.patch(path, ownerOnly, upload, async (req, res) => {
+    const updated = await Conversation.findOneAndUpdate(ownerFilter(req), { $set: {
+      ...parse(input, requestFields(req)),
+      ...await image(req, req.channel.id),
+    } }, { returnDocument: 'after' })
     if (!updated) throw new HttpError(404, 'Channel not found')
     publish(events, updated)
     res.json(summary(updated, req.user.id))
@@ -92,11 +113,27 @@ function ownerOnly(req, _res, next) {
 
 const ownerFilter = (req) => ({ ...active, _id: req.channel.id, creator: req.user.id })
 
+function requestFields(req) {
+  if (!req.is('multipart/form-data')) return req.body
+  try { return JSON.parse(req.body.channel) }
+  catch { throw new HttpError(400, 'Channel details are required') }
+}
+
+async function image(req, channelId) {
+  if (!req.file) return {}
+  return {
+    avatar: '/channels/' + channelId + '/avatar?v=' + Date.now(),
+    avatarData: req.file.buffer,
+    avatarMime: await detectImage(req.file.buffer),
+  }
+}
+
 function summary(channel, user, unread = 0) {
   return {
     _id: channel.id,
     title: channel.title,
     description: channel.description,
+    avatar: channel.avatar,
     owner: channel.creator,
     members: channel.members,
     memberCount: channel.members.length,

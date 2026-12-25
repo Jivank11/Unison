@@ -105,14 +105,14 @@ export function Chat() {
       <div className="conversation-list">
         {matched.map((item) => <div className={item.unread ? 'chat-row unread-chat' : 'chat-row'} key={item._id}>
           <Link aria-current={item._id === conversationId ? 'page' : undefined} to={'/chat/' + item._id}>
-            {item.kind === 'channel' || item.kind === 'independent'
+            {item.kind === 'channel' || (item.kind === 'independent' && !item.avatar)
               ? <Hash size={19} />
-              : item.kind === 'group'
-                ? <Avatar user={{ name: item.title }} />
+              : ['group', 'independent'].includes(item.kind)
+                ? <Avatar user={{ avatar: item.avatar, name: item.title }} />
                 : <Avatar user={item.members.find((member) => member?._id !== user.id)} presence />}
             <span className="conversation-copy">
               <span>{conversationTitle(item, user.id)}</span>
-              {item.latest && <small>{item.latest.body}</small>}
+              {item.latest && <small>{item.latest.body || 'Attachment'}</small>}
             </span>
             {item.latest && <time dateTime={item.latest.createdAt}>{new Date(item.latest.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>}
             {item.pinned && <Pin size={14} aria-label="Pinned chat" />}
@@ -242,7 +242,7 @@ function Thread({ id, current, user, refresh }) {
   }, [channelCall, calls.reload])
   const partner = current?.kind === 'direct' && current.members.find((member) => member?._id !== user.id)
   const desktop = useSyncExternalStore(subscribeToDesktopHeader, () => desktopHeader().matches)
-  const headerProfile = group ? { name: title } : partner
+  const headerProfile = group || (independent && current?.avatar) ? { avatar: current?.avatar, name: title } : partner
   const online = usePresence(partner?._id)
   const typist = Object.values(typing).at(-1)
   const typingName = current?.members.find((member) => member?._id === typist)?.name || 'Someone'
@@ -436,7 +436,7 @@ function Thread({ id, current, user, refresh }) {
       <div className="thread-identity">
         <Link className="back-list" aria-label={channel ? 'Back to channels' : 'All conversations'} to={team ? '/teams/' + team._id : independent ? '/teams#your-channels' : '/'}><ArrowLeft size={20} /></Link>
         {desktop ? headerProfile && <span className="desktop-thread-avatar"><Avatar user={headerProfile} /></span>
-          : partner && <span className="thread-avatar"><Avatar user={partner} /></span>}
+          : ((independent && current?.avatar) || partner) && <span className="thread-avatar"><Avatar user={independent ? headerProfile : partner} /></span>}
         <div className="thread-name">
           {team && <Link className="channel-team-link" to={'/teams/' + team._id}>{team.name}</Link>}
           {independent && <Link className="channel-team-link" to="/teams#your-channels">Your Channels</Link>}

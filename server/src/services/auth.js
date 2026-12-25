@@ -13,9 +13,9 @@ const lifetime = 12 * 60 * 60
 const claimsOptions = { issuer: 'unison', audience: 'unison-web' }
 
 export function publicUser(user) {
-  const { id, name, email, role, status, theme, notifications, emailNotifications, emailVerifiedAt, statusMessage } = user
+  const { id, name, email, role, avatar, status, theme, notifications, emailNotifications, emailVerifiedAt, statusMessage } = user
   return {
-    id, name, email, role, status, theme, notifications, emailNotifications,
+    id, name, email, role, avatar, status, theme, notifications, emailNotifications,
     emailVerified: Boolean(emailVerifiedAt), statusMessage,
   }
 }

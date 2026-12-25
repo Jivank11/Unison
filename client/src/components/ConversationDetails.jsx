@@ -43,6 +43,7 @@ export function GroupDetails({ group, user, close, reload }) {
   const [query, setQuery] = useState('')
   const [person, setPerson] = useState('')
   const [adding, setAdding] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const act = useFeedback()
   const navigate = useNavigate()
   const members = group.members.filter(Boolean)
@@ -66,7 +67,7 @@ export function GroupDetails({ group, user, close, reload }) {
 
   return <Panel title="Group information" close={close}>
     <div className="line">
-      <span className="avatar"><Users size={19} /></span>
+      {group.avatar ? <Avatar user={{ avatar: group.avatar, name: group.title }} /> : <span className="avatar"><Users size={19} /></span>}
       <div><h3><strong>{group.title}</strong></h3><p className="muted">{members.length} {members.length === 1 ? 'member' : 'members'}
         {group.createdAt && ' \u00b7 Created ' + new Date(group.createdAt).toLocaleDateString()}</p></div>
     </div>
@@ -83,6 +84,22 @@ export function GroupDetails({ group, user, close, reload }) {
           <button type="button" onClick={() => change('remove', member._id)}>Remove</button>}
       </li>
     })}</ul>
+    {canManage && <label>Group profile picture<input type="file" disabled={uploading} accept="image/png,image/jpeg,image/gif,image/webp" onChange={async (event) => {
+      const input = event.currentTarget
+      const file = input.files[0]
+      input.value = ''
+      if (!file || uploading) return
+      if (file.size > 1024 * 1024) {
+        void act(() => { throw new Error('Choose a group picture up to 1 MB') })
+        return
+      }
+      setUploading(true)
+      try {
+        if (await act(() => api.put(base + '/avatar', file, { headers: { 'Content-Type': file.type || 'image/png' } }), 'Group picture saved')) reload()
+      } finally {
+        setUploading(false)
+      }
+    }} /></label>}
     {canManage && <button type="button" onClick={() => setAdding(!adding)}>{adding ? 'Close add members' : 'Add members'}</button>}
     {adding && <div className="stack"><input aria-label="Search workspace members" placeholder="Search workspace members" value={person} onChange={(event) => setPerson(event.target.value)} />
       {candidates.data?.filter((candidate) => !members.some((member) => member._id === candidate._id)).map((candidate) =>
