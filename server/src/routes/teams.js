@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { Channel, Conversation, Invitation, Team } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, includes, same, teamAccess } from '../services/access.js'
+import { notify } from '../services/activity.js'
 import { channelConversation, ensureGeneralChannel, generalName, restrictChannelMeetings } from '../services/channels.js'
 import { detectImage } from '../services/images.js'
 import { unreadByConversation } from '../services/unread.js'
@@ -198,6 +199,7 @@ export function teamRoutes(events) {
     const invitation = await Invitation.findOneAndUpdate({ team: req.team.id, user }, {
       status: 'pending', sender: req.user.id,
     }, { upsert: true, returnDocument: 'after' })
+    await notify(events, [user], 'team', 'Invitation to join ' + req.team.name, '/teams?invitation=' + req.team.id)
     events.publish([user], 'team', { id: req.team.id, invitationsChanged: true })
     res.status(201).json(invitation)
   })

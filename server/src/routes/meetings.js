@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { Conversation, Meeting, User } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, conversationAccess, conversationAudience, conversationFilter, isChannel, same } from '../services/access.js'
+import { notify } from '../services/activity.js'
 
 const input = z.object({
   title: text(120),
@@ -77,6 +78,7 @@ export function meetingRoutes(events, iceServers) {
     if (!data.startsAt) {
       events.publish(others, 'incoming-call', { id: meeting.id, title: meeting.title, caller: req.user.name, video: meeting.video, at: meeting.createdAt })
     }
+    await notify(events, others, 'meeting', req.user.name + ' invited you to ' + meeting.title, '/meetings/' + meeting.id, undefined, !data.startsAt).catch(console.error)
     res.status(201).json(meeting)
   })
 
@@ -116,6 +118,7 @@ export function meetingRoutes(events, iceServers) {
     events.restrictMeeting(meeting.id, allowed)
     const audience = [...new Set([...previous, ...meeting.participants.map(String)])]
     events.publish(audience, 'meeting', { id: meeting.id, conversation: meeting.channelConversation })
+    await notify(events, audience.filter((user) => !same(user, req.user.id)), 'meeting', cancelled ? meeting.title + ' was cancelled' : meeting.title + ' was updated', '/meetings').catch(console.error)
     res.json(meeting)
   })
 

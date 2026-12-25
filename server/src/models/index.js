@@ -52,6 +52,7 @@ export const Conversation = model('Conversation', {
   mutedBy: [ref('User')],
   groupDeletedAt: Date,
   groupAdmins: [ref('User')],
+  lastAllMentionAt: Date,
   clearedAt: { type: Map, of: Date, default: {} },
   reads: { type: Map, of: Date, default: {} },
 }, [
@@ -70,6 +71,8 @@ export const Message = model('Message', {
   pinned: Boolean,
   editedAt: Date,
   deletedAt: Date,
+  mentionedUsers: [ref('User')],
+  mentionsAll: { type: Boolean, default: false },
   forwarded: Boolean,
   readBy: { type: Map, of: Date, select: false },
   reactions: { type: Map, of: [ref('User')], default: {} },
@@ -111,6 +114,16 @@ export const Attachment = model('Attachment', {
   storage: { type: String, enum: ['local', 'cloudinary'], required: true },
   data: { type: Buffer, select: false },
 }, [[{ conversation: 1, createdAt: -1 }], [{ createdAt: 1 }], [{ storage: 1, key: 1 }]])
+
+export const Notification = model('Notification', {
+  user: ref('User'),
+  kind: names(40),
+  text: names(220),
+  target: String,
+  readAt: Date,
+  dedupe: String,
+  readInConversation: Boolean,
+}, [[{ user: 1, createdAt: -1 }], [{ dedupe: 1 }, { unique: true, sparse: true }]])
 
 export const Meeting = model('Meeting', {
   instant: Boolean,

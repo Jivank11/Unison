@@ -1,9 +1,18 @@
 import { Meeting } from '../models/index.js'
+import { notify } from './activity.js'
 
 export async function deliverReminders(events, now = new Date()) {
   const due = await Meeting.find({ cancelled: { $ne: true }, reminderAt: { $lte: now }, endsAt: { $gt: now } }).limit(100)
   for (const meeting of due) {
     const participants = meeting.participants.filter((user) => meeting.responses?.get(String(user)) !== 'declined')
+    await notify(
+      events,
+      participants,
+      'reminder',
+      meeting.title + ' starts soon',
+      '/meetings/' + meeting.id,
+      'reminder:' + meeting.id + ':' + meeting.startsAt.toISOString(),
+    )
     events.publish(participants, 'meeting-reminder', {
       id: meeting.id,
       title: meeting.title,

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
-import { Conversation } from '../models/index.js'
+import { Conversation, Notification } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, same } from '../services/access.js'
 import { restrictChannelMeetings } from '../services/channels.js'
@@ -153,4 +153,6 @@ async function removeMember(req, events, user, filter) {
   publish(events, channel)
   events.publish([user], 'conversation', { id: channel.id, removed: true, independent: true })
   await restrictChannelMeetings(events, channel.id, channel.members)
+  await Notification.deleteMany({ user, target: '/chat/' + channel.id })
+  events.publish([user], 'activity', {})
 }

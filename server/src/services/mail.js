@@ -19,7 +19,10 @@ export function createMailer({ smtpUrl, resendKey, from, clientOrigin, productio
     )
   }
 
-  return { reset }
+  return {
+    reset,
+    notification: (to, text, target) => send(to, 'Unison workspace update', text + '\n\n' + new URL(target, clientOrigin).href),
+  }
 }
 
 export function createResetMailer(options) {

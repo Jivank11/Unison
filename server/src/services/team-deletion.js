@@ -1,4 +1,4 @@
-import { Attachment, Channel, Conversation, Invitation, Meeting, Message, Team } from '../models/index.js'
+import { Attachment, Channel, Conversation, Invitation, Meeting, Message, Notification, Team } from '../models/index.js'
 
 async function purgeConversationData(storage, conversations) {
   const scope = { conversation: { $in: conversations } }
@@ -11,6 +11,7 @@ async function purgeConversationData(storage, conversations) {
   }
   await Meeting.deleteMany({ channelConversation: { $in: conversations } })
   await Message.deleteMany(scope)
+  await Notification.deleteMany({ target: { $in: conversations.map((id) => '/chat/' + id) } })
 }
 
 async function purgeChannelData(storage, channels) {
@@ -28,6 +29,7 @@ export async function purgeDeletedTeams(storage, now = Date.now()) {
     try {
       const channels = await Channel.distinct('_id', { team: team.id })
       await purgeChannelData(storage, channels)
+      await Notification.deleteMany({ target: '/teams?invitation=' + team.id })
       await Invitation.deleteMany({ team: team.id })
       await Channel.deleteMany({ team: team.id })
       await Team.deleteOne({ _id: team.id, deletedAt })

@@ -1,17 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, Files, Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Sun, Users, Video } from 'lucide-react'
+import { Bell, CalendarDays, Files, Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, Users, Video } from 'lucide-react'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
 import { useConnection, useEvent } from '../context/realtime.jsx'
 import { useFeedback } from '../context/feedback.jsx'
+import { useLoad } from '../hooks/useLoad.js'
 import { badgeText, useUnread } from '../hooks/useUnread.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { WorkspaceError } from '../components/WorkspaceError.jsx'
 
-const destinations = [['/', 'Chat', MessagesSquare], ['/teams', 'Teams', Users], ['/meetings', 'Meetings', Video], ['/calendar', 'Calendar', CalendarDays], ['/files', 'Files', Files]]
+const destinations = [
+  ['/', 'Chat', MessagesSquare], ['/teams', 'Teams', Users], ['/meetings', 'Meetings', Video],
+  ['/calendar', 'Calendar', CalendarDays], ['/files', 'Files', Files], ['/activity', 'Activity', Bell],
+]
 
 export function Workspace() {
   const user = useSelector((state) => state.account.user)
@@ -21,17 +25,25 @@ export function Workspace() {
   const act = useFeedback()
   const connection = useConnection()
   const unread = useUnread()
+  const activity = useLoad('/activity/unread')
+  const [query, setQuery] = useState('')
+  const search = useRef(null)
+  useEvent('activity', activity.reload)
   useEvent('meeting-reminder', (event) => {
     void act(() => true, event.title + ' starts soon')
   })
-  const counts = { Chat: unread?.chat, Teams: unread?.teams }
-  const menuCount = unread?.total || 0
+  const counts = { Chat: unread?.chat, Teams: unread?.teams, Activity: activity.data?.unread }
+  const menuCount = (unread?.total || 0) + (activity.data?.unread || 0)
   const [railHidden, setRailHidden] = useState(() => {
     try { return localStorage.getItem('unison.railHidden') === 'true' } catch { return false }
   })
 
   useEffect(() => {
     const handler = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.code === 'KeyK') {
+        event.preventDefault()
+        search.current?.focus()
+      }
       if (event.key === 'Escape' && !event.defaultPrevented) {
         const menu = document.activeElement?.closest('details[open]')
         if (menu) { menu.open = false; menu.querySelector('summary')?.focus() }
@@ -87,6 +99,13 @@ export function Workspace() {
           {railHidden && menuCount > 0 && <span className="rail-count" aria-hidden="true">{badgeText(menuCount)}</span>}
         </button>
       </div>
+      <form className="search" role="search" onSubmit={(event) => {
+        event.preventDefault()
+        if (query.trim()) navigate('/search?q=' + encodeURIComponent(query.trim()))
+      }}>
+        <Search size={17} aria-hidden="true" />
+        <input ref={search} value={query} onChange={(event) => setQuery(event.target.value)} type="search" aria-keyshortcuts="Control+Shift+K Meta+Shift+K" aria-label="Search workspace" placeholder="Search workspace" />
+      </form>
       <MenuDetails className="profile">
         <summary aria-label="Account menu"><Avatar user={user} presence /><span>{user.name}</span></summary>
         <div className="profile-menu">

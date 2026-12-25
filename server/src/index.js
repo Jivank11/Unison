@@ -35,6 +35,7 @@ const iceServers = createIceConfig({
   turnSecret: process.env.TURN_SHARED_SECRET,
 })
 const events = createRealtime({ auth, origin: clientOrigin })
+events.email = mail?.notification
 const app = createApp({
   readiness: async () => mongoose.connection.readyState === 1,
   clientOrigin,

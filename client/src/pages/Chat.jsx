@@ -9,6 +9,8 @@ import { GroupDetails, MessageReceipts, Panel } from '../components/Conversation
 import { MessageActions } from '../components/MessageActions.jsx'
 import { VoiceButton } from '../components/VoiceButton.jsx'
 import { badgeText } from '../hooks/useUnread.js'
+import { useDismissibleMenu } from '../hooks/useDismissibleMenu.js'
+import { readDraft, useMentions } from '../hooks/useMentions.js'
 import { RichMessage } from '../components/RichMessage.jsx'
 import { ChatMenu, ConversationPreferences } from '../components/ChatMenu.jsx'
 import { api } from '../services/api.js'
@@ -112,7 +114,7 @@ export function Chat() {
                 : <Avatar user={item.members.find((member) => member?._id !== user.id)} presence />}
             <span className="conversation-copy">
               <span>{conversationTitle(item, user.id)}</span>
-              {item.latest && <small>{item.latest.body || 'Attachment'}</small>}
+              {item.latest && <small>{item.latest.body ? item.latest.body.replace(/@\{([a-f\d]{24}|all)\}/gi, (_, token) => token.toLowerCase() === 'all' ? '@all' : '@member') : 'Attachment'}</small>}
             </span>
             {item.latest && <time dateTime={item.latest.createdAt}>{new Date(item.latest.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>}
             {item.pinned && <Pin size={14} aria-label="Pinned chat" />}
@@ -158,6 +160,9 @@ function Thread({ id, current, user, refresh }) {
   const [more, setMore] = useState(null)
   const [body, setBody] = useState('')
   const [edit, setEdit] = useState(null)
+  const mentions = useMentions(body, setBody, current?.members || [], user.id, editor, Boolean(current?.canMentionAll && !edit))
+  const mentionPopup = useRef(null)
+  useDismissibleMenu({ open: mentions.matches.length > 0, trigger: editor, panel: mentionPopup, dismiss: mentions.close })
   const [atBottom, setAtBottom] = useState(true)
   const [firstUnread, setFirstUnread] = useState(null)
   const initialRead = useRef(false)
@@ -199,7 +204,7 @@ function Thread({ id, current, user, refresh }) {
     const start = editor.current.selectionStart
     const end = editor.current.selectionEnd
     const value = (body.slice(0, start) + prefix + body.slice(start, end) + suffix + body.slice(end)).slice(0, 4000)
-    setBody(value)
+    mentions.change(value, start + prefix.length, false)
     editor.current.focus()
     requestAnimationFrame(() => editor.current?.setSelectionRange(start + prefix.length, end + prefix.length))
   }
@@ -367,12 +372,16 @@ function Thread({ id, current, user, refresh }) {
 
   async function submit(event) {
     event.preventDefault()
-    const trimmed = body.trim()
-    if (sending || (!trimmed && (!files.length || Boolean(edit)))) return
+    if (sending || (!body.trim() && (!files.length || Boolean(edit)))) return
+    const wireBody = mentions.serialize()
+    if (wireBody.length > 4000) {
+      await act(() => Promise.reject(new Error('Shorten the message before sending.')))
+      return
+    }
     setSending(true)
     try {
       if (edit) {
-        if (await modify(edit, { body: trimmed }) === false) return
+        if (await modify(edit, { body: wireBody }) === false) return
       } else {
         const sent = await act(async () => {
           const attachments = []
@@ -388,13 +397,13 @@ function Thread({ id, current, user, refresh }) {
             uploaded.current.set(file, data._id)
             attachments.push(data._id)
           }
-          return api.post('/conversations/' + id + '/messages', { body: trimmed, replyTo: reply?._id, attachments })
+          return api.post('/conversations/' + id + '/messages', { body: wireBody, replyTo: reply?._id, attachments })
         })
         if (!sent) return
         setFiles([])
       }
       sendTyping('')
-      setBody('')
+      mentions.load('')
       setReply(null)
       setEdit(null)
       result.reload()
@@ -500,7 +509,7 @@ function Thread({ id, current, user, refresh }) {
         {searchResults.data?.length === 0 && <p className="muted">No matching messages</p>}
         {searchResults.data?.map((message) => <article className="stack" key={message._id}>
           <strong>{message.author?.name} · {time(message.createdAt)}</strong>
-          <p><RichMessage text={message.body} /></p>
+          <p><RichMessage text={message.body} members={current?.members} /></p>
         </article>)}
       </section>}
       <LoadState result={result} />
@@ -567,16 +576,16 @@ function Thread({ id, current, user, refresh }) {
                 {message.pinned && <span>Pinned</span>}
                 {message.forwarded && <span>Forwarded</span>}
               </div>
-              {message.replyTo && <blockquote>{original?.body ? <RichMessage text={original.body.slice(0, 120)} /> : 'Earlier message'}</blockquote>}
-              {messageText && <p className={message.deletedAt ? 'muted' : ''}><span><RichMessage text={messageText} /></span>{delivery}</p>}
+              {message.replyTo && <blockquote>{original?.body ? <RichMessage text={original.body.slice(0, 120)} members={current?.members} /> : 'Earlier message'}</blockquote>}
+              {messageText && <p className={message.deletedAt ? 'muted' : ''}><span><RichMessage text={messageText} members={current?.members} /></span>{delivery}</p>}
               {!message.deletedAt && message.attachments?.map((file) => file && <FileItem key={file._id} file={file} />)}
               {!messageText && <p className="message-delivery-only">{delivery}</p>}
               {!message.deletedAt && <MessageActions emojis={reactions} react={react} actions={[
                 ['Reply', Reply, () => { setEdit(null); setReply(message); editor.current.focus() }],
                 message.body && ['Forward', Forward, () => setForwarding(message)],
-                message.body && ['Copy message', Copy, () => void act(() => navigator.clipboard.writeText(message.body), 'Message copied')],
+                message.body && ['Copy message', Copy, () => void act(() => navigator.clipboard.writeText(readDraft(message.body, current?.members).body), 'Message copied')],
                 [message.pinned ? 'Unpin' : 'Pin', message.pinned ? PinOff : Pin, () => modify(message, { pinned: !message.pinned })],
-                message.author?._id === user.id && ['Edit', Pencil, () => { setEdit(message); setReply(null); setBody(message.body); editor.current.focus() }],
+                message.author?._id === user.id && ['Edit', Pencil, () => { setEdit(message); setReply(null); mentions.load(message.body); editor.current.focus() }],
                 message.author?._id === user.id && ['Delete', Trash2, () => { if (window.confirm('Delete this message?')) void modify(message, { remove: true }) }],
               ]} />}
               {!message.deletedAt && <MessageReactions emojis={reactions} reactions={message.reactions}
@@ -612,21 +621,32 @@ function Thread({ id, current, user, refresh }) {
       </div>}
       {(reply || edit) && <div className="line split">
         <span>{edit ? 'Editing message' : 'Replying to ' + (reply.author?.name || 'a message')}</span>
-        <button type="button" onClick={() => { setReply(null); if (edit) setBody(''); setEdit(null) }}>Cancel</button>
+        <button type="button" onClick={() => { setReply(null); if (edit) mentions.load(''); setEdit(null) }}>Cancel</button>
       </div>}
       <div className="composer-grid">
         <div className="composer-row">
           <div className="composer-editor">
-            <textarea ref={editor} aria-label="Message" aria-keyshortcuts="Enter Shift+Enter"
+            {mentions.matches.length > 0 && <div ref={mentionPopup} id="mention-options" className="mention-options" role="listbox" aria-label="People in this conversation">
+              {mentions.matches.map((member, index) => <div id={'mention-option-' + index} role="option" aria-selected={index === mentions.active}
+                key={member._id} onPointerDown={(event) => event.preventDefault()} onClick={() => mentions.select(member)}>
+                {member._id === 'all' ? <strong>@all</strong> : <><Avatar user={member} />{member.name}</>}</div>)}
+            </div>}
+            <textarea ref={editor} aria-label="Message" aria-keyshortcuts="Enter Shift+Enter" aria-autocomplete="list"
+              aria-controls={mentions.matches.length ? 'mention-options' : undefined}
+              aria-activedescendant={mentions.matches.length ? 'mention-option-' + mentions.active : undefined}
+              onBlur={mentions.close}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return
+                if (event.nativeEvent.isComposing || mentions.handleKey(event)) return
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault()
                   event.currentTarget.form.requestSubmit()
                 }
               }}
               rows={1} value={body} maxLength={4000} placeholder="Write a message..."
-              onChange={(event) => { setBody(event.target.value); sendTyping(event.target.value) }} />
+              onChange={(event) => {
+                mentions.change(event.target.value, event.target.selectionStart, !event.nativeEvent.isComposing)
+                sendTyping(event.target.value)
+              }} />
           </div>
           <button className="composer-send" aria-label={edit ? 'Save message' : 'Send message'} disabled={sending || (!body.trim() && (!files.length || Boolean(edit)))}><Send size={16} /></button>
         </div>
