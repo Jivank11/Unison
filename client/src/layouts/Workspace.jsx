@@ -7,6 +7,7 @@ import { setUser } from '../store/index.js'
 import { useConnection, useEvent } from '../context/realtime.jsx'
 import { useFeedback } from '../context/feedback.jsx'
 import { useLoad } from '../hooks/useLoad.js'
+import { useNotificationSound } from '../hooks/useNotificationSound.js'
 import { badgeText, useUnread } from '../hooks/useUnread.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
@@ -28,7 +29,9 @@ export function Workspace() {
   const activity = useLoad('/activity/unread')
   const [query, setQuery] = useState('')
   const search = useRef(null)
+  useNotificationSound(user, location.pathname, navigate)
   useEvent('activity', activity.reload)
+  useEvent('connect', activity.reload)
   useEvent('meeting-reminder', (event) => {
     void act(() => true, event.title + ' starts soon')
   })
