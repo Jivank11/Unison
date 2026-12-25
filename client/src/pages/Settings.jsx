@@ -1,0 +1,103 @@
+import { useEffect, useState } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Avatar } from '../components/Avatar.jsx'
+import { NotificationSettings } from '../components/NotificationSettings.jsx'
+import { useFeedback } from '../context/feedback.jsx'
+import { api, setToken } from '../services/api.js'
+import { setUser } from '../store/index.js'
+
+export function Settings() {
+  const user = useSelector((state) => state.account.user)
+  const [name, setName] = useState(user.name)
+  const [uploading, setUploading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
+  const dispatch = useDispatch()
+  const navigate = useNavigate()
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#notifications') document.getElementById('notifications')?.scrollIntoView()
+  }, [hash])
+  const act = useFeedback()
+
+  return <section className="page">
+    <h1>Settings</h1>
+    <div className="card settings-card">
+      <h2>Profile</h2>
+      <div className="line"><Avatar user={user} />
+        <label>Profile image<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" disabled={uploading} onChange={async (event) => {
+          const input = event.currentTarget
+          const image = input.files[0]
+          input.value = ''
+          if (!image || uploading) return
+          if (image.size > 1024 * 1024) {
+            await act(() => Promise.reject(new Error('Profile image must be 1 MB or smaller.')))
+            return
+          }
+          setUploading(true)
+          try {
+            const response = await act(() => api.put('/auth/me/avatar', image, { headers: { 'Content-Type': image.type } }), 'Profile image saved')
+            if (response) dispatch(setUser(response.data))
+          } finally {
+            setUploading(false)
+          }
+        }} /></label>
+      </div>
+      <form className="stack" onSubmit={async (event) => {
+        event.preventDefault()
+        if (saving) return
+        const form = new FormData(event.currentTarget)
+        const trimmedName = name.trim()
+        if (!trimmedName) return
+        setSaving(true)
+        try {
+          const response = await act(() => api.patch('/auth/me', {
+            ...(trimmedName !== user.name && { name: trimmedName }),
+            statusMessage: form.get('statusMessage'),
+            status: form.get('status'),
+            theme: form.get('theme'),
+            notifications: form.has('notifications'),
+            emailNotifications: form.has('emailNotifications'),
+          }), 'Preferences saved')
+          if (response) {
+            setName(response.data.name)
+            dispatch(setUser(response.data))
+          }
+        } finally {
+          setSaving(false)
+        }
+      }}>
+        <label>Name<input name="name" required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>Custom status<input name="statusMessage" maxLength={120} placeholder="What should people know?" defaultValue={user.statusMessage} /></label>
+        <label>Availability<select name="status" defaultValue={user.status}>
+          {['Available', 'Busy', 'Away', 'Do Not Disturb'].map((status) => <option key={status}>{status}</option>)}
+        </select></label>
+        <label>Theme<select name="theme" defaultValue={user.theme}><option value="light">Light</option><option value="dark">Dark</option></select></label>
+        <label className="line"><input name="notifications" type="checkbox" defaultChecked={user.notifications} /> Receive notifications</label>
+        <label className="line"><input name="emailNotifications" type="checkbox" defaultChecked={user.emailNotifications} /> Email me about mentions, invitations, and reminders</label>
+        {!user.emailVerified && <p className="muted">Complete a password reset to verify your email address before email notifications can be delivered.</p>}
+        <button className="primary" disabled={saving}>Save preferences</button>
+      </form>
+    </div>
+    <NotificationSettings user={user} />
+    <form className="card stack settings-card" onSubmit={async (event) => {
+      event.preventDefault()
+      if (changingPassword) return
+      setChangingPassword(true)
+      try {
+        if (!await act(() => api.post('/auth/password', Object.fromEntries(new FormData(event.currentTarget))), 'Password changed')) return
+        setToken(null)
+        dispatch(setUser(null))
+        navigate('/login')
+      } finally {
+        setChangingPassword(false)
+      }
+    }}>
+      <h2>Change password</h2>
+      <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+      <label>New password<input name="password" type="password" autoComplete="new-password" minLength={10} required /></label>
+      <button disabled={changingPassword}>Change password</button>
+    </form>
+  </section>
+}

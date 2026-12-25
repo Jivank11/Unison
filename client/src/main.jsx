@@ -15,6 +15,8 @@ import { Calendar } from './pages/Calendar.jsx'
 import { FilesPage } from './pages/Files.jsx'
 import { Activity } from './pages/Activity.jsx'
 import { Search } from './pages/Search.jsx'
+import { Admin } from './pages/Admin.jsx'
+import { Settings } from './pages/Settings.jsx'
 import { Empty } from './components/States.jsx'
 import './styles.css'
 
@@ -76,6 +78,8 @@ function App() {
       <Route path="files" element={<FilesPage />} />
       <Route path="activity" element={<Activity />} />
       <Route path="search" element={<Search />} />
+      <Route path="admin" element={<Admin />} />
+      <Route path="settings" element={<Settings />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>
   </Routes>

@@ -6,6 +6,8 @@ import { independentChannelRoutes } from './independent-channels.js'
 import { meetingRoutes } from './meetings.js'
 import { fileRoutes } from './files.js'
 import { activityRoutes } from './activity.js'
+import { adminRoutes } from './admin.js'
+import { organizationRoutes } from './organization.js'
 
 export function workspaceRoutes(events, { iceServers = [], storage = createStorage() } = {}) {
   const router = Router()
@@ -15,5 +17,7 @@ export function workspaceRoutes(events, { iceServers = [], storage = createStora
   router.use(meetingRoutes(events, iceServers))
   router.use(fileRoutes(storage))
   router.use(activityRoutes(events))
+  router.use(adminRoutes(events))
+  router.use(organizationRoutes())
   return router
 }

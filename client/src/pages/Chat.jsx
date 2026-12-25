@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Forward, Hash, ImagePlus, Info, Italic, MessageCirclePlus, MessagesSquare, Paperclip, Pencil, Phone, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, Video, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Flag, Forward, Hash, ImagePlus, Info, Italic, MessageCirclePlus, MessagesSquare, Paperclip, Pencil, Phone, Pin, PinOff, Plus, Reply, Search, Send, Smile, Trash2, Video, X } from 'lucide-react'
 import { FileItem } from '../components/FileItem.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { MessageReactions } from '../components/MessageReactions.jsx'
@@ -587,6 +587,10 @@ function Thread({ id, current, user, refresh }) {
                 [message.pinned ? 'Unpin' : 'Pin', message.pinned ? PinOff : Pin, () => modify(message, { pinned: !message.pinned })],
                 message.author?._id === user.id && ['Edit', Pencil, () => { setEdit(message); setReply(null); mentions.load(message.body); editor.current.focus() }],
                 message.author?._id === user.id && ['Delete', Trash2, () => { if (window.confirm('Delete this message?')) void modify(message, { remove: true }) }],
+                ['Report', Flag, () => {
+                  const reason = window.prompt('Why are you reporting this message?')?.trim()
+                  if (reason) void act(() => api.post('/reports', { message: message._id, reason }), 'Report sent')
+                }],
               ]} />}
               {!message.deletedAt && <MessageReactions emojis={reactions} reactions={message.reactions}
                 members={current?.members} user={user.id} react={react} />}

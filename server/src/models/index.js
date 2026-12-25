@@ -21,6 +21,9 @@ export const User = model('User', {
   avatarMime: { type: String, select: false },
   status: { type: String, enum: ['Available', 'Busy', 'Away', 'Do Not Disturb'], default: 'Available' },
   statusMessage: { type: String, maxlength: 120, default: '' },
+  department: ref('Department', false),
+  onboarded: { type: Boolean, default: false },
+  sound: { type: String, enum: ['off', 'soft', 'chime'], default: 'off' },
   theme: { type: String, enum: ['light', 'dark'], default: 'light' },
   notifications: { type: Boolean, default: true },
   emailNotifications: { type: Boolean, default: false },
@@ -147,3 +150,21 @@ export const Meeting = model('Meeting', {
   [{ instant: 1, createdAt: 1, endsAt: 1 }],
   [{ channelConversation: 1, endsAt: 1 }, { sparse: true }],
 ])
+
+export const ActivityLog = model('ActivityLog', {
+  actor: ref('User'),
+  action: names(80),
+  target: names(100),
+  details: { type: String, maxlength: 500 },
+  resolvedAt: Date,
+}, [[{ action: 1, createdAt: -1 }]])
+
+export const Organization = model('Organization', {
+  key: { ...names(30), unique: true },
+  name: names(100),
+})
+
+export const Department = model('Department', {
+  name: names(100),
+  normalized: { ...names(100), unique: true },
+})

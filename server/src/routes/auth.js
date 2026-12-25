@@ -16,6 +16,8 @@ const profile = z.object({
   notifications: z.boolean().optional(),
   emailNotifications: z.boolean().optional(),
   statusMessage: z.string().trim().max(120).optional(),
+  onboarded: z.boolean().optional(),
+  sound: z.enum(['off', 'soft', 'chime']).optional(),
 }).strict()
 
 export function authRoutes(auth, sendReset, onSessionRevoked = () => {}) {

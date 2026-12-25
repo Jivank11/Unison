@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, CalendarDays, Files, Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, Users, Video } from 'lucide-react'
+import { Bell, CalendarDays, Files, Menu, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Shield, Sun, Users, Video } from 'lucide-react'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
 import { useConnection, useEvent } from '../context/realtime.jsx'
@@ -11,6 +11,7 @@ import { useNotificationSound } from '../hooks/useNotificationSound.js'
 import { badgeText, useUnread } from '../hooks/useUnread.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
+import { NotificationBanner } from '../components/NotificationSettings.jsx'
 import { WorkspaceError } from '../components/WorkspaceError.jsx'
 
 const destinations = [
@@ -36,7 +37,9 @@ export function Workspace() {
     void act(() => true, event.title + ' starts soon')
   })
   const counts = { Chat: unread?.chat, Teams: unread?.teams, Activity: activity.data?.unread }
+  const nav = user.role === 'admin' ? [...destinations, ['/admin', 'Admin', Shield]] : destinations
   const menuCount = (unread?.total || 0) + (activity.data?.unread || 0)
+  const [onboarding, showOnboarding] = useState(false)
   const [railHidden, setRailHidden] = useState(() => {
     try { return localStorage.getItem('unison.railHidden') === 'true' } catch { return false }
   })
@@ -58,7 +61,7 @@ export function Workspace() {
 
   const navigation = (mobile = false) => <nav className={mobile ? 'mobile-links' : 'rail'} aria-label="Workspace"
     id={mobile ? undefined : 'workspace-rail'} inert={!mobile && railHidden} aria-hidden={!mobile && railHidden ? true : undefined}>
-    {destinations.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/'}
+    {nav.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/'}
       className={({ isActive }) => isActive || (label === 'Chat' && location.pathname.startsWith('/chat/')) ? 'active' : undefined}
       aria-label={label} aria-description={counts[label] > 0 ? counts[label] + ' unread' : undefined}
       onClick={mobile ? (event) => { event.currentTarget.closest('details').open = false } : undefined}>
@@ -112,7 +115,9 @@ export function Workspace() {
       <MenuDetails className="profile">
         <summary aria-label="Account menu"><Avatar user={user} presence /><span>{user.name}</span></summary>
         <div className="profile-menu">
-          <div className="line"><Avatar user={user} presence /><div><strong>{user.name}</strong><p className="muted">{user.status}</p></div></div>
+          <div className="line"><Avatar user={user} presence /><div><strong>{user.name}</strong><p className="muted">{user.status}</p>{user.statusMessage && <p className="muted status-message">{user.statusMessage}</p>}</div></div>
+          <Link to="/settings" onClick={(event) => { event.currentTarget.closest('details').open = false }}><Settings size={16} /> Settings</Link>
+          <button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; showOnboarding(true) }}>Workspace guide</button>
           <button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; void toggleTheme() }}>
             {user.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             {user.theme === 'dark' ? 'Light theme' : 'Dark theme'}
@@ -121,8 +126,20 @@ export function Workspace() {
         </div>
       </MenuDetails>
     </header>
+    <NotificationBanner user={user} />
     {navigation()}
     <main id="content" className="content" tabIndex={-1}>
+      {(!user.onboarded || onboarding) && <details className="onboarding" open={onboarding}>
+        <summary>Getting started with Unison</summary>
+        <div className="stack">
+          <div className="line"><Link to="/">Start a chat</Link><Link to="/teams">Browse teams</Link><Link to="/settings">Set your availability</Link></div>
+          <p>Use Ctrl+Shift+K or Command+Shift+K to focus workspace search. Enter sends a chat draft. Shift+Enter starts a new line. Escape closes a focused menu.</p>
+          <button type="button" onClick={async () => {
+            const response = await act(() => api.patch('/auth/me', { onboarded: true }))
+            if (response) { dispatch(setUser(response.data)); showOnboarding(false) }
+          }}>Dismiss guide</button>
+        </div>
+      </details>}
       {['offline', 'reconnecting', 'unavailable'].includes(connection?.state) && <div className="connection-banner line split" role="status">
         <span>{connection.state === 'offline' ? 'You’re offline. Drafts stay open in this tab.' : 'Live updates are reconnecting.'}</span>
         {connection.state === 'unavailable' && <button type="button" onClick={connection.reconnect}>Retry live connection</button>}

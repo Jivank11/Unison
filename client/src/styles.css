@@ -258,6 +258,37 @@ body:has(.workspace[data-theme="dark"]) .floating-message-menu { background: #12
 .composer-controls > details > summary::-webkit-details-marker { display: none; }
 .composer-controls > details > div { position: absolute; z-index: 4; bottom: calc(100% + .35rem); left: 0; width: 11rem; padding: .35rem; background: var(--surface); border: 1px solid var(--border); border-radius: .55rem; box-shadow: 0 8px 24px #081e4726; animation: incoming .16s ease-out; }
 .composer-controls > .attachment-picker > div { width: 10.5rem; }
+.settings-card { max-width: 36rem; }
+.tabs a, .tabs button { padding: .45rem .7rem; border: 1px solid var(--border); background: var(--surface); border-radius: .65rem; }
+.tabs [aria-current], .tabs [aria-pressed=true] { background: var(--hover); border-color: #2563eb; font-weight: 650; }
+.statistics { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: .55rem; }
+.statistics .card { overflow-wrap: anywhere; }
+.statistics dt { text-transform: capitalize; font-size: .9rem; color: var(--muted); }
+.statistics dd { font-size: 1.5rem; font-weight: 750; }
+.analytics-scroll { overflow-x: auto; }
+.analytics-table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.analytics-table caption { text-align: left; margin-bottom: .35rem; }
+.analytics-table :is(th, td) { white-space: nowrap; padding: .55rem .7rem; border-bottom: 1px solid var(--border); }
+.analytics-table th { font-weight: 650; }
+.onboarding { margin: .6rem 1rem; padding: .55rem .8rem; border: 1px solid var(--border); background: var(--surface); border-radius: .65rem; font-size: .9rem; }
+.onboarding summary { cursor: pointer; font-weight: 650; color: var(--accent); }
+.onboarding[open] > div { margin-top: .65rem; }
+.onboarding a { text-decoration: underline; }
+.status-message { overflow-wrap: anywhere; }
+.notification-banner { grid-column: 1 / -1; display: flex; align-items: center; gap: .65rem; min-height: 42px; padding: .25rem clamp(.5rem, 2vw, 1.5rem); background: #122c5e; color: #e3eeff; font-size: .8rem; }
+.notification-banner > svg { flex: none; color: #93c5fd; }
+.notification-banner p { flex: 1; min-width: 0; margin: 0; }
+.notification-banner-actions { display: flex; align-items: center; gap: .35rem; }
+.notification-banner-actions button, .notification-banner-actions a { border: 1px solid #5277b5; border-radius: .4rem; color: inherit; background: none; padding: .23rem .5rem; text-align: center; }
+.notification-banner-actions .notification-enable { color: #0f244d; background: #9bc6ff; border-color: #9bc6ff; font-weight: 680; }
+.notification-banner-actions button:hover, .notification-banner-actions a:hover { background: #22478c; }
+.notification-banner-actions .notification-enable:hover { background: #bedbff; }
+.workspace:has(.notification-banner) { grid-template-rows: 4rem auto minmax(0, 1fr); }
+.notification-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .55rem; }
+@media (min-width: 901px) {
+  .notification-banner p, .notification-banner-actions > * { white-space: nowrap; }
+  .notification-banner p { overflow: hidden; text-overflow: ellipsis; }
+}
 .conversation-panel { position: fixed; inset: 0; margin: auto; width: min(35rem, calc(100% - 1.2rem)); max-height: min(85dvh, 50rem); overflow: auto; padding: 0; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .9rem; box-shadow: 0 16px 55px #0004; }
 .conversation-panel::backdrop { background: #07153075; }
 .conversation-panel > section { padding: .8rem; }
@@ -348,6 +379,15 @@ body:has(.workspace[data-theme="dark"]) .floating-message-menu { background: #12
   .attachment-previews { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
   .attachment-previews li { flex: 0 0 auto; }
   .jump-bottom { justify-self: end; margin: .25rem; font-size: .73rem; padding: .22rem .42rem; }
+  .statistics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .onboarding { margin: .4rem .65rem; }
+  .workspace:has(.inbox-selected) .onboarding:not([open]) { display: none; }
+  .workspace:has(.notification-banner) { grid-template-rows: var(--mobile-top) auto minmax(0, 1fr); }
+  .workspace:has(.notification-banner):has(.inbox-selected) { height: 100dvh; }
+  .workspace:has(.notification-banner):has(.inbox-selected) .content { height: auto; }
+  .notification-banner { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem .45rem; font-size: .73rem; }
+  .notification-banner-actions { grid-column: 1 / -1; flex-wrap: wrap; }
+  .notification-banner-actions button, .notification-banner-actions a { padding: .18rem .32rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

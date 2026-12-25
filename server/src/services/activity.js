@@ -1,4 +1,4 @@
-import { Conversation, Message, Notification, User } from '../models/index.js'
+import { ActivityLog, Conversation, Message, Notification, User } from '../models/index.js'
 import { visibleHistory } from './access.js'
 
 const messageTarget = (conversation) => '/chat/' + conversation
@@ -38,6 +38,10 @@ export async function readMessageNotices(conversation, user, through) {
 
 export function notifyMessage(events, users, kind, text, message) {
   return notify(events, users, kind, text, messageTarget(message.conversation), messageDedupe(message.id), false, message)
+}
+
+export function audit(actor, action, target, details) {
+  return ActivityLog.create({ actor, action, target: String(target), details })
 }
 
 export async function notify(events, users, kind, text, target, dedupe, transient = false, message) {
