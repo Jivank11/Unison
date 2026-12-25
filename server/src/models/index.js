@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { priorities } from '../services/message-priority.js'
 
 const { Schema } = mongoose
 const ref = (model, required = true) => ({ type: Schema.Types.ObjectId, ref: model, required })
@@ -12,6 +13,7 @@ function model(name, fields, indexes = []) {
 
 export const User = model('User', {
   name: names(80),
+  nameKey: { type: String, required: true, select: false },
   email: { ...names(254), lowercase: true, unique: true },
   password: { ...names(100), select: false },
   role: { type: String, enum: ['user', 'admin'], default: 'user' },
@@ -74,6 +76,8 @@ export const Message = model('Message', {
   pinned: Boolean,
   editedAt: Date,
   deletedAt: Date,
+  announcement: Boolean,
+  priority: { type: String, enum: priorities, default: 'normal' },
   mentionedUsers: [ref('User')],
   mentionsAll: { type: Boolean, default: false },
   forwarded: Boolean,
@@ -116,6 +120,7 @@ export const Attachment = model('Attachment', {
   key: names(250),
   storage: { type: String, enum: ['local', 'cloudinary'], required: true },
   data: { type: Buffer, select: false },
+  cleanupRetryAt: { type: Date, select: false },
 }, [[{ conversation: 1, createdAt: -1 }], [{ createdAt: 1 }], [{ storage: 1, key: 1 }]])
 
 export const Notification = model('Notification', {

@@ -4,6 +4,7 @@ import { Conversation, Meeting, User } from '../models/index.js'
 import { HttpError, id, parse, text } from '../middleware/http.js'
 import { activeUsers, cardFields, conversationAccess, conversationAudience, conversationFilter, isChannel, same } from '../services/access.js'
 import { notify } from '../services/activity.js'
+import { liveMeetings } from '../services/retention.js'
 
 const input = z.object({
   title: text(120),
@@ -20,6 +21,7 @@ const cancelInput = z.object({ cancelled: z.literal(true) }).strict()
 export async function meetingAccess(meetingId, userId) {
   const meeting = await Meeting.findOne({
     _id: meetingId,
+    ...liveMeetings(),
     $or: [{ participants: userId }, { channelConversation: { $ne: null } }],
   })
   if (!meeting) throw new HttpError(404, 'Meeting not found')
@@ -33,7 +35,7 @@ export function meetingRoutes(events, iceServers) {
   router.get('/ice', (req, res) => res.json(typeof iceServers === 'function' ? iceServers(req.user.id) : iceServers))
 
   router.get('/meetings', async (req, res) => {
-    const filter = { participants: req.user.id }
+    const filter = { participants: req.user.id, ...liveMeetings() }
     const { from, to, upcoming, conversation } = parse(z.object({
       from: z.iso.datetime().optional(),
       to: z.iso.datetime().optional(),
@@ -45,6 +47,7 @@ export function meetingRoutes(events, iceServers) {
       if (!isChannel(room)) throw new HttpError(404, 'Channel not found')
       return res.json(await Meeting.find({
         channelConversation: room.id,
+        ...liveMeetings(),
         instant: true,
         startsAt: { $lte: new Date() },
         endsAt: { $gt: new Date() },

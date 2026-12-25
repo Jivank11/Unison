@@ -8,6 +8,9 @@ import { createStorage } from './services/storage.js'
 import { startReminders } from './services/reminders.js'
 import { backfillGeneralChannels } from './services/channels.js'
 import { startTeamDeletion } from './services/team-deletion.js'
+import { User } from './models/index.js'
+import { ensureUserNameIndex } from './services/user-names.js'
+import { retentionConfig, retentionReport, startRetention } from './services/retention.js'
 import { workspaceRoutes } from './routes/index.js'
 import { createRealtime } from './sockets/index.js'
 
@@ -26,6 +29,7 @@ const mail = createMailer({
 
 const storage = createStorage({ cloud: Boolean(process.env.CLOUDINARY_URL) })
 await mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/unison')
+await ensureUserNameIndex(User.collection)
 await backfillGeneralChannels()
 startTeamDeletion(storage)
 
@@ -49,5 +53,13 @@ const app = createApp({
 const server = createServer(app)
 events.attach(server)
 startReminders(events)
+const retention = retentionConfig()
+const reportRetention = process.env.DATA_RETENTION_REPORT === 'true'
+startRetention(retention, storage, events, { report: reportRetention })
+if (reportRetention && !retention.enabled) {
+  void retentionReport(retention)
+    .then((report) => console.log('Retention dry run %s', JSON.stringify(report)))
+    .catch((error) => console.error('Retention dry run failed:', error.code ?? error.name))
+}
 
 server.listen(port, host, () => console.log('Unison API listening on port %d', port))

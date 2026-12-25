@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { priorityLabels } from '../components/MessagePriority.jsx'
 import { api } from '../services/api.js'
 import { closeDesktop, closeMatchingDesktop, currentPermission, logNotificationFailure, notificationDiagnostic, setNotificationView, showDesktop, useNotificationPreferences, validRoute } from '../services/notifications.js'
 import { useEvent } from '../context/realtime.jsx'
@@ -96,7 +97,7 @@ export function useNotificationSound(user, path, navigate) {
     }
   }, [navigate, user.id])
 
-  function deliver({ tag, category, target, title, body, at, call = false }) {
+  function deliver({ tag, category, target, title, body, at, call = false, attention = false }) {
     const permission = currentPermission()
     notificationDiagnostic('socket-alert', { category, permission, visibility: document.visibilityState, focused: focused() })
     if (!enabled || !prefs[category]) {
@@ -131,7 +132,7 @@ export function useNotificationSound(user, path, navigate) {
         return
       }
       const result = await showDesktop(title, {
-        body, tag, timestamp, ...(!prefs.sound && { silent: true }),
+        body, tag, timestamp, ...(!prefs.sound && { silent: true }), ...(attention && { requireInteraction: true }),
         data: { path: target, account: user.id, ...(call && { expiresAt: timestamp + maxAge }) },
         ...(call && { actions: [{ action: 'accept', title: 'Open call' }, { action: 'decline', title: 'Decline' }] }),
       }, { suppressWhileViewing: true }).catch((error) => {
@@ -150,12 +151,15 @@ export function useNotificationSound(user, path, navigate) {
 
   useEvent('new-message', (event) => {
     const mention = event.mention
+    const priority = !['normal', 'fyi'].includes(event.priority) && priorityLabels[event.priority]
+    const type = priority || (mention ? 'Mention' : 'New message')
     deliver({
       tag: 'message-' + event.message,
       category: mention ? 'mention' : event.kind || 'direct',
       target: '/chat/' + event.id,
-      title: 'Unison \u2014 ' + (mention ? 'Mention' : 'New message'),
+      title: 'Unison \u2014 ' + type,
       at: event.at,
+      attention: ['urgent', 'alert'].includes(event.priority),
       body: [event.sender, event.title, event.mentionAll && 'Mentioned everyone',
         prefs.preview ? event.preview || 'Sent an attachment' : 'Sent you a message'].filter(Boolean).join('\n'),
     })
@@ -190,5 +194,9 @@ export function useNotificationSound(user, path, navigate) {
     if (prefs.desktop && (event.removed || event.clearedAt)) void closeMatchingDesktop((notice) =>
       notice.data?.account === user.id && notice.data.path === '/chat/' + event.id &&
       (event.removed || notice.timestamp <= Date.parse(event.clearedAt))).catch(() => {})
+  })
+  useEvent('retention', (cutoff) => {
+    if (prefs.desktop && cutoff) void closeMatchingDesktop((notice) => notice.tag.startsWith('message-') &&
+      notice.data?.account === user.id && notice.timestamp <= Date.parse(cutoff)).catch(() => {})
   })
 }

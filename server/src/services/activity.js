@@ -1,5 +1,6 @@
 import { ActivityLog, Conversation, Message, Notification, User } from '../models/index.js'
 import { visibleHistory } from './access.js'
+import { liveContent, liveNotices } from './retention.js'
 
 const messageTarget = (conversation) => '/chat/' + conversation
 const messageDedupe = (message) => 'chat:' + message
@@ -12,6 +13,7 @@ function markReadInConversation(filter) {
 
 export async function readMessageNotices(conversation, user, through) {
   const filter = {
+    ...liveNotices(),
     user,
     target: messageTarget(conversation.id),
     kind: { $in: ['message', 'mention'] },
@@ -23,7 +25,7 @@ export async function readMessageNotices(conversation, user, through) {
     return match?.[2] === user ? [match[1]] : []
   })
   if (!messages.length) return false
-  const history = visibleHistory(conversation, user)
+  const history = visibleHistory(conversation, user, liveContent())
   const seen = await Message.distinct('_id', {
     _id: { $in: messages },
     conversation: conversation.id,

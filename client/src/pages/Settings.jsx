@@ -2,14 +2,22 @@ import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar.jsx'
+import { NameAvailability } from '../components/NameAvailability.jsx'
 import { NotificationSettings } from '../components/NotificationSettings.jsx'
 import { useFeedback } from '../context/feedback.jsx'
+import { useLoad } from '../hooks/useLoad.js'
+import { useNameAvailability } from '../hooks/useNameAvailability.js'
 import { api, setToken } from '../services/api.js'
 import { setUser } from '../store/index.js'
+import { nameTaken } from '../../../shared/user-name.mjs'
 
 export function Settings() {
+  const retention = useLoad('/retention').data
   const user = useSelector((state) => state.account.user)
   const [name, setName] = useState(user.name)
+  const nameChanged = name !== user.name
+  const nameAvailability = useNameAvailability(name, nameChanged ? '/auth/me/name-availability' : null)
+  const canSaveName = !nameChanged || nameAvailability.status === 'available'
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
@@ -46,19 +54,22 @@ export function Settings() {
       </div>
       <form className="stack" onSubmit={async (event) => {
         event.preventDefault()
-        if (saving) return
+        if (saving || !canSaveName) return
         const form = new FormData(event.currentTarget)
         const trimmedName = name.trim()
         if (!trimmedName) return
         setSaving(true)
         try {
           const response = await act(() => api.patch('/auth/me', {
-            ...(trimmedName !== user.name && { name: trimmedName }),
+            ...(nameChanged && { name }),
             statusMessage: form.get('statusMessage'),
             status: form.get('status'),
             theme: form.get('theme'),
             notifications: form.has('notifications'),
             emailNotifications: form.has('emailNotifications'),
+          }).catch((error) => {
+            if (error.response?.data?.error === nameTaken) nameAvailability.markTaken(name)
+            throw error
           }), 'Preferences saved')
           if (response) {
             setName(response.data.name)
@@ -68,7 +79,12 @@ export function Settings() {
           setSaving(false)
         }
       }}>
-        <label>Name<input name="name" required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <div className="stack">
+          <label>Name<input name="name" required maxLength={80} value={name}
+            aria-invalid={nameAvailability.status === 'taken'} aria-describedby="name-availability"
+            onChange={(event) => setName(event.target.value)} /></label>
+          <NameAvailability status={nameAvailability.status} />
+        </div>
         <label>Custom status<input name="statusMessage" maxLength={120} placeholder="What should people know?" defaultValue={user.statusMessage} /></label>
         <label>Availability<select name="status" defaultValue={user.status}>
           {['Available', 'Busy', 'Away', 'Do Not Disturb'].map((status) => <option key={status}>{status}</option>)}
@@ -77,10 +93,16 @@ export function Settings() {
         <label className="line"><input name="notifications" type="checkbox" defaultChecked={user.notifications} /> Receive notifications</label>
         <label className="line"><input name="emailNotifications" type="checkbox" defaultChecked={user.emailNotifications} /> Email me about mentions, invitations, and reminders</label>
         {!user.emailVerified && <p className="muted">Complete a password reset to verify your email address before email notifications can be delivered.</p>}
-        <button className="primary" disabled={saving}>Save preferences</button>
+        <button className="primary" disabled={saving || !canSaveName}>Save preferences</button>
       </form>
     </div>
     <NotificationSettings user={user} />
+    <section className="card stack settings-card">
+      <h2>Data retention</h2>
+      <p>{retention?.enabled
+        ? 'Messages and attachments are automatically deleted ' + retention.hours + ' hours after creation. Expired content cannot be recovered through Unison.'
+        : 'Automatic deletion of messages and attachments is currently disabled.'}</p>
+    </section>
     <form className="card stack settings-card" onSubmit={async (event) => {
       event.preventDefault()
       if (changingPassword) return

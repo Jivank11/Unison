@@ -1,18 +1,19 @@
 import { Router } from 'express'
 import { Notification } from '../models/index.js'
 import { id, parse } from '../middleware/http.js'
+import { liveNotices } from '../services/retention.js'
 
 export function activityRoutes(events) {
   const router = Router()
 
   router.get('/activity/unread', async (req, res) => {
-    res.json({ unread: await Notification.countDocuments({ user: req.user.id, readAt: null }) })
+    res.json({ unread: await Notification.countDocuments({ ...liveNotices(), user: req.user.id, readAt: null }) })
   })
 
   router.get('/activity', async (req, res) => {
     const [items, unread] = await Promise.all([
-      Notification.find({ user: req.user.id, readInConversation: { $ne: true } }).sort('-createdAt').limit(100),
-      Notification.countDocuments({ user: req.user.id, readAt: null }),
+      Notification.find({ ...liveNotices(), user: req.user.id, readInConversation: { $ne: true } }).sort('-createdAt').limit(100),
+      Notification.countDocuments({ ...liveNotices(), user: req.user.id, readAt: null }),
     ])
     res.json({ items, unread })
   })

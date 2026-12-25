@@ -1,4 +1,5 @@
 import { Conversation, Message } from '../models/index.js'
+import { liveContent } from './retention.js'
 
 export function unreadByConversation(filter, user) {
   return Conversation.aggregate([
@@ -9,7 +10,7 @@ export function unreadByConversation(filter, user) {
       foreignField: 'conversation',
       let: { readAt: { $max: [{ $ifNull: ['$reads.' + user, new Date(0)] }, { $ifNull: ['$clearedAt.' + user, new Date(0)] }] } },
       pipeline: [
-        { $match: { author: { $ne: user }, deletedAt: null, $expr: { $gt: ['$createdAt', '$$readAt'] } } },
+        { $match: { ...liveContent(), author: { $ne: user }, deletedAt: null, $expr: { $gt: ['$createdAt', '$$readAt'] } } },
         { $count: 'total' },
       ],
       as: 'unread',

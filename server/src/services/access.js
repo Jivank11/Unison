@@ -56,9 +56,11 @@ export function clearedAt(conversation, user) {
   return conversation.clearedAt?.get?.(String(user)) ?? conversation.clearedAt?.[String(user)]
 }
 
-export function visibleHistory(conversation, user) {
+export function visibleHistory(conversation, user, age = {}) {
   const cleared = clearedAt(conversation, user)
-  return cleared ? { createdAt: { $gt: cleared } } : {}
+  if (!cleared) return age
+  const cutoff = age.createdAt?.$gt
+  return { createdAt: { $gt: cutoff && cutoff > cleared ? cutoff : cleared } }
 }
 
 export async function historyClauses(ids, user) {

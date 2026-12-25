@@ -5,6 +5,7 @@ import { ArrowDown, ArrowLeft, Bold, Code, Copy, Ellipsis, Flag, Forward, Hash, 
 import { FileItem } from '../components/FileItem.jsx'
 import { MenuDetails } from '../components/MenuDetails.jsx'
 import { MessageReactions } from '../components/MessageReactions.jsx'
+import { BubblePriorityTag, PrioritySelect } from '../components/MessagePriority.jsx'
 import { GroupDetails, MessageReceipts, Panel } from '../components/ConversationDetails.jsx'
 import { MessageActions } from '../components/MessageActions.jsx'
 import { VoiceButton } from '../components/VoiceButton.jsx'
@@ -150,6 +151,15 @@ function ChannelTeamMembers({ team, allowed, title, close }) {
 
 function Thread({ id, current, user, refresh }) {
   const result = useLoad('/conversations/' + id + '/messages')
+  const policy = useLoad('/retention').data
+  const [now, setNow] = useState(Date.now)
+  const cutoff = Math.max(policy?.enabled ? now - policy.hours * 3_600_000 : 0, Date.parse(current?.clearedAt) || 0)
+  useEffect(() => {
+    if (!policy?.enabled) return
+    const timer = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [policy?.enabled])
+  useEvent('retention', () => setNow(Date.now()))
   const act = useFeedback()
   const navigate = useNavigate()
   const socket = useSocket()
@@ -214,11 +224,11 @@ function Thread({ id, current, user, refresh }) {
   const [typing, setTyping] = useState({})
   const typingTimers = useRef(new Map())
   const typingSent = useRef(0)
+  const [priority, setPriority] = useState('normal')
   const [pinnedOnly, setPinnedOnly] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [term, setTerm] = useState('')
   const searchResults = useLoad(searchOpen && term ? '/conversations/' + id + '/search?q=' + encodeURIComponent(term) : null)
-  const cutoff = Date.parse(current?.clearedAt) || 0
   const recent = result.data?.messages
   const messages = useMemo(
     () => [...new Map([...older, ...(recent || [])].filter((message) => !message.deletedAt && Date.parse(message.createdAt) > cutoff).map((message) => [message._id, message])).values()],
@@ -397,7 +407,7 @@ function Thread({ id, current, user, refresh }) {
             uploaded.current.set(file, data._id)
             attachments.push(data._id)
           }
-          return api.post('/conversations/' + id + '/messages', { body: wireBody, replyTo: reply?._id, attachments })
+          return api.post('/conversations/' + id + '/messages', { body: wireBody, replyTo: reply?._id, priority, attachments })
         })
         if (!sent) return
         setFiles([])
@@ -406,6 +416,7 @@ function Thread({ id, current, user, refresh }) {
       mentions.load('')
       setReply(null)
       setEdit(null)
+      setPriority('normal')
       result.reload()
     } finally {
       setSending(false)
@@ -493,6 +504,7 @@ function Thread({ id, current, user, refresh }) {
       const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
       setAtBottom(scrollHeight - scrollTop - clientHeight < 48)
     }}>
+      {policy?.enabled && <p className="retention-notice muted">Messages and attachments are automatically deleted after {policy.hours} hours.</p>}
       {information && !group && <section className="card stack">
         <div className="line split"><strong>Conversation information</strong><button type="button" aria-label="Close information" onClick={() => setInformation(false)}><X size={16} /></button></div>
         <p>{current?.members.filter(Boolean).map((member) => member.name).join(', ')}</p>
@@ -528,7 +540,8 @@ function Thread({ id, current, user, refresh }) {
       {messages.filter((message) => !pinnedOnly || message.pinned).map((message, index, visible) => {
         const previous = visible[index - 1]
         const dayChanged = dateKey(previous?.createdAt) !== dateKey(message.createdAt)
-        const grouped = previous && !message.editedAt && !message.pinned && !message.forwarded && !dayChanged &&
+        const marker = message.announcement ? 'announcement' : (message.priority || 'normal')
+        const grouped = previous && !message.editedAt && !message.pinned && marker === 'normal' && !message.forwarded && !dayChanged &&
           previous.author?._id === message.author?._id &&
           Date.parse(message.createdAt) - Date.parse(previous.createdAt) < 300000 && message._id !== firstUnread
         const original = byId.get(message.replyTo)
@@ -569,7 +582,8 @@ function Thread({ id, current, user, refresh }) {
               if (event.target.closest('.message-tools') && event.target.matches(':focus-visible')) restoreReactionTools()
             }}>
             {showAuthor && <div className="message-avatar">{!grouped && <Avatar user={message.author} />}</div>}
-            <div className="message-main">
+            <div className="message-main" data-priority={marker}>
+              <BubblePriorityTag priority={marker} />
               <div className="line message-meta">
                 {showAuthor && !grouped && <strong>{message.author?.name || 'Former member'}</strong>}
                 {message.editedAt && <span>Edited</span>}
@@ -681,6 +695,7 @@ function Thread({ id, current, user, refresh }) {
               </label>)}
             </div>
           </MenuDetails>}
+          {!edit && <PrioritySelect value={priority} change={setPriority} canAnnounce={current?.canAnnounce === true} disabled={sending} />}
         </div>
       </div>
       {!edit && files.length > 0 && <ul className="attachment-previews line">{files.map((file, index) =>

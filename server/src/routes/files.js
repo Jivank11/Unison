@@ -7,6 +7,7 @@ import { Attachment, Conversation, Message } from '../models/index.js'
 import { HttpError, id, parse } from '../middleware/http.js'
 import { conversationAccess, conversationFilter, historyClauses, same, searchTerm, visibleHistory } from '../services/access.js'
 import { imageTypes } from '../services/images.js'
+import { liveContent } from '../services/retention.js'
 
 export const maxFileSize = 8 * 1024 * 1024
 const singleFile = multer({ limits: { fileSize: maxFileSize, files: 1, fields: 0, parts: 2 } }).single('file')
@@ -27,8 +28,10 @@ const summary = 'name mime size conversation owner createdAt'
 
 export async function visibleFiles(user, conversations) {
   const history = await historyClauses(conversations, user)
-  const shared = await Message.distinct('attachments', { $or: history, deletedAt: null, 'attachments.0': { $exists: true } })
+  const age = liveContent()
+  const shared = await Message.distinct('attachments', { $and: [age, { $or: history }], deletedAt: null, 'attachments.0': { $exists: true } })
   return {
+    ...age,
     conversation: { $in: conversations },
     $or: [{ owner: user, $or: history }, { _id: { $in: shared } }],
   }
@@ -91,7 +94,7 @@ export function fileRoutes(storage) {
     const file = await Attachment.findById(parse(id, req.params.fileId))
     if (!file) throw new HttpError(404, 'Attachment not found')
     const conversation = await conversationAccess(file.conversation, req.user.id)
-    const age = visibleHistory(conversation, req.user.id)
+    const age = visibleHistory(conversation, req.user.id, liveContent())
     const ownVisible = same(file.owner, req.user.id) && (!age.createdAt?.$gt || file.createdAt > age.createdAt.$gt)
     if (!ownVisible && !await Message.exists({ ...age, conversation: file.conversation, attachments: file.id, deletedAt: null })) {
       throw new HttpError(404, 'Attachment not found')

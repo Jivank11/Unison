@@ -6,10 +6,12 @@ import { activeUsers, cardFields, clearedAt, conversationAccess, conversationAud
 import { notifyMessage, readMessageNotices } from '../services/activity.js'
 import { detectImage } from '../services/images.js'
 import { unreadByConversation } from '../services/unread.js'
+import { messagePriority, priorities, priorityLabel } from '../services/message-priority.js'
+import { liveContent } from '../services/retention.js'
 import { visibleFiles } from './files.js'
 
 const emojis = ['👍', '❤️', '😂', '🎉', '👀', '🔥', '🙌', '😢', '👏']
-const shape = (query) => query.populate('author', cardFields).populate({ path: 'attachments', select: 'name size mime createdAt' })
+const shape = (query) => query.populate('author', cardFields).populate({ path: 'attachments', select: 'name size mime createdAt', match: liveContent() })
 
 export function chatRoutes(events) {
   const router = Router()
@@ -48,7 +50,7 @@ export function chatRoutes(events) {
         foreignField: 'conversation',
         let: { cleared: { $ifNull: ['$clearedAt.' + user, new Date(0)] } },
         pipeline: [
-          { $match: { deletedAt: null, $expr: { $gt: ['$createdAt', '$$cleared'] } } },
+          { $match: { ...liveContent(), deletedAt: null, $expr: { $gt: ['$createdAt', '$$cleared'] } } },
           { $sort: { _id: -1 } },
           { $limit: 1 },
           { $project: { body: 1, createdAt: 1 } },
@@ -62,6 +64,7 @@ export function chatRoutes(events) {
     await Conversation.populate(conversations, { path: 'members', select: cardFields })
     const counts = conversations.length ? await Message.aggregate([
       { $match: {
+        ...liveContent(),
         author: { $ne: user },
         deletedAt: null,
         $or: conversations.map((conversation) => ({
@@ -103,8 +106,9 @@ export function chatRoutes(events) {
       User.find({ name: match, disabled: false }).select('_id').limit(100).lean(),
     ])
     const history = await historyClauses(ids, req.user.id)
+    const age = liveContent()
     const revived = history.length > 1 ? await Message.distinct('conversation', {
-      $or: history.slice(1), deletedAt: null,
+      $and: [age, { $or: history.slice(1) }], deletedAt: null,
     }) : []
     const [conversations, messages, files] = await Promise.all([
       Conversation.find({ $and: [
@@ -112,7 +116,7 @@ export function chatRoutes(events) {
         { $or: [{ ['clearedAt.' + req.user.id]: { $exists: false } }, { _id: { $in: revived } }] },
         { $or: [{ title: match }, { members: { $in: people.map((person) => person._id) } }] },
       ] }).populate('members', cardFields).sort('-updatedAt').limit(30),
-      shape(Message.find({ $and: [{ $or: history }], body: match, deletedAt: null })).sort('-createdAt').limit(30),
+      shape(Message.find({ $and: [age, { $or: history }], body: match, deletedAt: null })).sort('-createdAt').limit(30),
       visibleFiles(req.user.id, ids).then((filter) => Attachment.find({ ...filter, name: match })
         .select('name mime size conversation').sort('-createdAt').limit(30)),
     ])
@@ -141,13 +145,13 @@ export function chatRoutes(events) {
         private: channel.private,
         members,
         team: { _id: team.id, name: team.name, memberCount: team.members.length },
-        canMentionAll: canMentionAll(req.conversation, req.user.id, team),
+        ...broadcastPermissions(req.conversation, req.user.id, team),
       }, req.user._id))
     }
     await req.conversation.populate('members', cardFields)
     res.json(summary({
       ...req.conversation.toJSON({ flattenMaps: true }),
-      canMentionAll: canMentionAll(req.conversation, req.user.id),
+      ...broadcastPermissions(req.conversation, req.user.id),
     }, req.user._id))
   })
 
@@ -272,7 +276,7 @@ export function chatRoutes(events) {
     const group = req.conversation
     if (group.kind === 'direct') throw new HttpError(404, 'Group receipt not found')
     const message = await Message.findOne({
-      ...visibleHistory(group, req.user.id),
+      ...visibleHistory(group, req.user.id, liveContent()),
       _id: parse(id, req.params.messageId),
       conversation: group.id,
       author: req.user.id,
@@ -289,7 +293,7 @@ export function chatRoutes(events) {
     const term = searchTerm(req.query.q)
     if (!term) return res.json([])
     res.json(await shape(Message.find({
-      ...visibleHistory(req.conversation, req.user.id),
+      ...visibleHistory(req.conversation, req.user.id, liveContent()),
       conversation: req.conversation.id,
       body: new RegExp(term, 'i'),
       deletedAt: null,
@@ -299,25 +303,28 @@ export function chatRoutes(events) {
   router.get('/conversations/:conversationId/messages', async (req, res) => {
     const before = req.query.before && parse(id, req.query.before)
     const messages = await shape(Message.find({
-      ...visibleHistory(req.conversation, req.user.id),
+      ...visibleHistory(req.conversation, req.user.id, liveContent()),
       conversation: req.conversation.id,
       deletedAt: null,
       ...(before && { _id: { $lt: before } }),
     })).sort({ _id: -1 }).limit(51)
-    res.json({ more: messages.length === 51, messages: messages.slice(0, 50).reverse() })
+    res.json({ more: messages.length === 51, messages: messages.slice(0, 50).reverse().map((doc) => {
+      const json = doc.toJSON({ flattenMaps: true })
+      return { ...json, priority: messagePriority(json) }
+    }) })
   })
 
   router.put('/conversations/:conversationId/read', async (req, res) => {
     const input = parse(z.object({ message: id }), req.body)
     const message = await Message.findOne({
-      ...visibleHistory(req.conversation, req.user.id),
+      ...visibleHistory(req.conversation, req.user.id, liveContent()),
       _id: input.message,
       conversation: req.conversation.id,
     })
     if (!message) throw new HttpError(404, 'Message not found')
     if (req.conversation.kind !== 'direct') {
       const previous = req.conversation.reads.get(req.user.id)
-      const minimum = visibleHistory(req.conversation, req.user.id).createdAt?.$gt
+      const minimum = visibleHistory(req.conversation, req.user.id, liveContent()).createdAt?.$gt
       const cutoff = new Date(Math.max(+new Date(previous || 0), +new Date(minimum || 0)))
       if (message.createdAt > cutoff) {
         await Message.updateMany({
@@ -347,10 +354,12 @@ export function chatRoutes(events) {
       body: z.string().trim().max(4000).default(''),
       replyTo: id.optional(),
       attachments: z.array(id).max(5).default([]),
+      announcement: z.boolean().default(false),
+      priority: z.enum(priorities).optional(),
     }), req.body)
     if (!input.body && !input.attachments.length) throw new HttpError(400, 'Write a message or attach a file')
     if (input.replyTo && !await Message.exists({
-      ...visibleHistory(req.conversation, req.user.id),
+      ...visibleHistory(req.conversation, req.user.id, liveContent()),
       _id: input.replyTo,
       conversation: req.conversation.id,
       deletedAt: null,
@@ -358,7 +367,7 @@ export function chatRoutes(events) {
       throw new HttpError(400, 'Reply target was not found')
     }
     if (input.attachments.length && await Attachment.countDocuments({
-      ...visibleHistory(req.conversation, req.user.id),
+      ...visibleHistory(req.conversation, req.user.id, liveContent()),
       _id: { $in: input.attachments },
       owner: req.user.id,
       conversation: req.conversation.id,
@@ -368,22 +377,32 @@ export function chatRoutes(events) {
     const audience = await conversationAudience(req.conversation)
     if (!includes(audience, req.user.id)) throw new HttpError(403, 'You no longer belong to this conversation')
     const mentions = validateMentions(input.body, audience)
-    if (mentions.all) {
+    const priority = input.announcement ? 'announcement' : input.priority || 'normal'
+    if (mentions.all || priority === 'announcement' || priority === 'action-needed') {
       const channel = req.conversation.kind === 'channel' && await Channel.findOne({ _id: req.conversation.channel, deletedAt: null }).select('team')
       const team = channel && await Team.findOne({ _id: channel.team, deletedAt: null }).select('members owner')
-      if (!canMentionAll(req.conversation, req.user.id, team)) {
-        throw new HttpError(403, 'You do not have permission to mention everyone in this conversation')
+      const { canMentionAll, canAnnounce } = broadcastPermissions(req.conversation, req.user.id, team)
+      if (priority === 'announcement' && !canAnnounce) {
+        throw new HttpError(403, 'Only group, team, or channel owners can post announcements in their conversations')
       }
-      const now = new Date()
-      const claimed = await Conversation.updateOne({
-        _id: req.conversation.id,
-        groupDeletedAt: null,
-        $or: [{ lastAllMentionAt: null }, { lastAllMentionAt: { $lte: new Date(now.getTime() - 60_000) } }],
-      }, { $set: { lastAllMentionAt: now } }, { timestamps: false })
-      if (!claimed.modifiedCount) throw new HttpError(429, 'Wait a minute before mentioning everyone again')
+      if (priority === 'action-needed' && !canAnnounce) {
+        throw new HttpError(403, 'Only group, team, or channel owners can post Action Needed messages in their conversations')
+      }
+      if (mentions.all) {
+        if (!canMentionAll) throw new HttpError(403, 'You do not have permission to mention everyone in this conversation')
+        const now = new Date()
+        const claimed = await Conversation.updateOne({
+          _id: req.conversation.id,
+          groupDeletedAt: null,
+          $or: [{ lastAllMentionAt: null }, { lastAllMentionAt: { $lte: new Date(now.getTime() - 60_000) } }],
+        }, { $set: { lastAllMentionAt: now } }, { timestamps: false })
+        if (!claimed.modifiedCount) throw new HttpError(429, 'Wait a minute before mentioning everyone again')
+      }
     }
     const message = await Message.create({
       ...input,
+      priority,
+      announcement: priority === 'announcement' && req.conversation.kind === 'channel',
       mentionsAll: mentions.all,
       mentionedUsers: [...mentions.people],
       conversation: req.conversation.id,
@@ -391,11 +410,14 @@ export function chatRoutes(events) {
     })
     await Conversation.updateOne({ _id: req.conversation.id }, { $set: { updatedAt: new Date() } })
     publishNew(events, req, audience, message)
-    const others = audience.filter((user) => !same(user, req.user.id) && (mentions.all || !includes(req.conversation.mutedBy, user)))
+    const label = priorityLabel(priority)
+    const enhanced = Boolean(label) || mentions.all
+    const others = audience.filter((user) => !same(user, req.user.id) && (!enhanced || !includes(req.conversation.mutedBy, user)))
+    const prefix = label ? label + ' · ' : ''
     const mentioned = (user) => mentions.all || mentions.people.has(String(user))
     await Promise.all([
-      notifyMessage(events, others.filter((user) => !mentioned(user)), 'message', req.user.name + ' sent a message', message),
-      notifyMessage(events, others.filter(mentioned), 'mention', req.user.name + (mentions.all ? ' mentioned everyone' : ' mentioned you'), message),
+      notifyMessage(events, others.filter((user) => !mentioned(user)), 'message', prefix + req.user.name + ' sent a message', message),
+      notifyMessage(events, others.filter(mentioned), 'mention', prefix + req.user.name + (mentions.all ? ' mentioned everyone' : ' mentioned you'), message),
     ]).catch(console.error)
     res.status(201).json(await shape(Message.findById(message.id)))
   })
@@ -404,7 +426,7 @@ export function chatRoutes(events) {
     const { source, message } = parse(z.object({ source: id, message: id }), req.body)
     const sourceChat = await conversationAccess(source, req.user.id)
     const original = await Message.findOne({
-      ...visibleHistory(sourceChat, req.user.id),
+      ...visibleHistory(sourceChat, req.user.id, liveContent()),
       _id: message,
       conversation: source,
       deletedAt: null,
@@ -413,7 +435,9 @@ export function chatRoutes(events) {
     const body = original.body.replace(/@\{([a-f\d]{24}|all)\}/gi, (_, token) => token.toLowerCase() === 'all' ? '@all' : '@member')
     const copy = await Message.create({ body, forwarded: true, author: req.user.id, conversation: req.conversation.id })
     await Conversation.updateOne({ _id: req.conversation.id }, { $set: { updatedAt: new Date() } })
-    publishNew(events, req, await conversationAudience(req.conversation), copy)
+    const audience = await conversationAudience(req.conversation)
+    publishNew(events, req, audience, copy)
+    await notifyMessage(events, audience.filter((user) => !same(user, req.user.id)), 'message', req.user.name + ' forwarded a message', copy).catch(console.error)
     res.status(201).json(await shape(Message.findById(copy.id)))
   })
 
@@ -425,7 +449,7 @@ export function chatRoutes(events) {
       remove: z.literal(true).optional(),
     }).refine((value) => Object.keys(value).length === 1), req.body)
     const filter = {
-      ...visibleHistory(req.conversation, req.user.id),
+      ...visibleHistory(req.conversation, req.user.id, liveContent()),
       _id: parse(id, req.params.messageId),
       conversation: req.conversation.id,
       deletedAt: null,
@@ -433,18 +457,22 @@ export function chatRoutes(events) {
     const message = await Message.findOne(filter)
     if (!message) throw new HttpError(404, 'Message not found')
     const update = {}
+    let newMentions = []
     if (input.body || input.remove) {
       if (!same(message.author, req.user.id)) throw new HttpError(403, 'Only the author may change this message')
       if (input.body) {
+        const previous = scanMentions(message.body)
         const audience = await conversationAudience(req.conversation)
         const mentions = validateMentions(input.body, audience)
+        if (mentions.all && !previous.all) throw new HttpError(403, 'Send a new message to mention everyone')
         if (mentions.all) {
           const channel = req.conversation.kind === 'channel' && await Channel.findOne({ _id: req.conversation.channel, deletedAt: null }).select('team')
           const team = channel && await Team.findOne({ _id: channel.team, deletedAt: null }).select('members owner')
-          if (!canMentionAll(req.conversation, req.user.id, team)) {
+          if (!broadcastPermissions(req.conversation, req.user.id, team).canMentionAll) {
             throw new HttpError(403, 'You do not have permission to mention everyone in this conversation')
           }
         }
+        if (!previous.all) newMentions = [...mentions.people].filter((user) => user !== req.user.id && !previous.people.has(user))
         update.$set = { body: input.body, editedAt: new Date(), mentionsAll: mentions.all, mentionedUsers: [...mentions.people] }
       }
       if (input.remove) update.$set = { deletedAt: new Date(), body: '', attachments: [], pinned: false, reactions: {}, mentionsAll: false, mentionedUsers: [] }
@@ -457,6 +485,7 @@ export function chatRoutes(events) {
     const changed = await shape(Message.findOneAndUpdate(filter, update, { returnDocument: 'after' }))
     if (!changed) throw new HttpError(404, 'Message not found')
     events.publish(await conversationAudience(req.conversation), 'message', { id: req.conversation.id, unreadChanged: Boolean(input.remove) })
+    if (newMentions.length) await notifyMessage(events, newMentions, 'mention', req.user.name + ' mentioned you', message).catch(console.error)
     res.json(changed)
   })
 
@@ -486,11 +515,14 @@ function summary(conversation, user, unread) {
   }
 }
 
-function canMentionAll(conversation, user, team) {
+function broadcastPermissions(conversation, user, team) {
   const managed = team?.members?.some((entry) => same(entry.user, user) && ['owner', 'admin'].includes(entry.role))
-  if (conversation.kind === 'channel') return Boolean(managed)
-  if (conversation.kind === 'group') return same(conversation.creator, user) || includes(conversation.groupAdmins || [], user)
-  return conversation.kind === 'independent' && same(conversation.creator, user)
+  const canMentionAll = conversation.kind === 'channel' ? Boolean(managed)
+    : conversation.kind === 'group' ? same(conversation.creator, user) || includes(conversation.groupAdmins || [], user)
+      : conversation.kind === 'independent' && same(conversation.creator, user)
+  const canAnnounce = conversation.kind === 'channel' ? same(team?.owner, user)
+    : ['group', 'independent'].includes(conversation.kind) && same(conversation.creator, user)
+  return { canMentionAll, canAnnounce }
 }
 
 function scanMentions(body) {
@@ -520,6 +552,7 @@ function publishNew(events, req, audience, message) {
     kind: isChannel(req.conversation) ? 'channel' : req.conversation.kind,
     title: req.conversation.title,
     at: message.createdAt,
+    priority: messagePriority(message),
     preview: message.body.replace(/@\{([a-f\d]{24}|all)\}/gi, (_, token) => token.toLowerCase() === 'all' ? '@all' : '@member').slice(0, 120),
   }
   events.publish(recipients.filter((user) => !mentioned(user)), 'new-message', payload)

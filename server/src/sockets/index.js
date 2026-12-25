@@ -15,6 +15,7 @@ export function createRealtime({ auth, origin }) {
     publish(users, event, payload) {
       if (users.length) io?.to(users.map(room)).emit(event, payload)
     },
+    reconcileRetention(cutoff) { io?.emit('retention', cutoff) },
     restrictMeeting(meetingId, users) {
       meetings?.restrict(meetingId, users)
     },
