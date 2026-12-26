@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider, useDispatch, useSelector } from 'react-redux'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
@@ -11,14 +11,16 @@ import { AuthPage } from './pages/Auth.jsx'
 import { Chat } from './pages/Chat.jsx'
 import { Teams } from './pages/Teams.jsx'
 import { IncomingCall, Meetings } from './pages/Meetings.jsx'
-import { Calendar } from './pages/Calendar.jsx'
-import { FilesPage } from './pages/Files.jsx'
-import { Activity } from './pages/Activity.jsx'
 import { Search } from './pages/Search.jsx'
-import { Admin } from './pages/Admin.jsx'
 import { Settings } from './pages/Settings.jsx'
 import { Empty } from './components/States.jsx'
 import './styles.css'
+import './layouts/WorkspaceGlass.css'
+
+const Admin = lazy(() => import('./pages/Admin.jsx').then((module) => ({ default: module.Admin })))
+const Activity = lazy(() => import('./pages/Activity.jsx').then((module) => ({ default: module.Activity })))
+const FilesPage = lazy(() => import('./pages/Files.jsx').then((module) => ({ default: module.FilesPage })))
+const Calendar = lazy(() => import('./pages/Calendar.jsx').then((module) => ({ default: module.Calendar })))
 
 function Protected() {
   const { user, loading } = useSelector((state) => state.account)
@@ -65,7 +67,7 @@ function App() {
     <button onClick={() => { setToken(null); dispatch(setUser(null)); setSessionError(false) }}>Use another account</button>
   </section></main>
 
-  return <Routes>
+  return <Suspense fallback={<div className="skeleton page" role="status" aria-label="Loading page" />}><Routes>
     {['login', 'register', 'forgot', 'reset'].map((mode) => <Route key={mode} path={mode} element={<AuthPage mode={mode} />} />)}
     <Route element={<Protected />}><Route element={<RealtimeProvider><IncomingCall /><Workspace /></RealtimeProvider>}>
       <Route index element={<Chat />} />
@@ -82,7 +84,7 @@ function App() {
       <Route path="settings" element={<Settings />} />
       <Route path="*" element={<Empty title="Page unavailable" />} />
     </Route></Route>
-  </Routes>
+  </Routes></Suspense>
 }
 
 createRoot(document.getElementById('root')).render(

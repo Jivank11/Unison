@@ -1,0 +1,163 @@
+@property --glass-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e6eef9;
+}
+
+@property --glass-light {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f3f7fd;
+}
+
+@property --glass-tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d1e0f6;
+}
+
+:is(.workspace, body:has(.workspace) > .floating-message-menu) {
+  --glass-text: #152b4f;
+  --glass-base: #e6eef9;
+  --glass-tint: #d1e0f6;
+  --glass-light: #f3f7fd;
+  --glass-bar: #f6f9fea6;
+  --glass-popup: #f3f7fef4;
+  --glass-divider: #2e559648;
+  --glass-selection: #8bb4f05c;
+  --glass-sent: #b4d1f7b8;
+  --glass-received: #fbfdfec2;
+  --glass-shadow: 0 8px 24px #16294b19;
+  --glass-backdrop: #14244266;
+  --glass-action: #1d5bd6;
+  --glass-action-hover: #1749b0;
+  --surface: #f7faffad;
+  --panel: var(--glass-base);
+  --border: #3a5d9635;
+  --hover: #8eb3eb3f;
+  --muted: #455c7d;
+  --accent: #1b4eb8;
+  --outline: #2e6ce0;
+}
+
+:is(.workspace[data-theme="dark"], body:has(.workspace[data-theme="dark"]) > .floating-message-menu) {
+  --glass-text: #e6effc;
+  --glass-base: #101c33;
+  --glass-tint: #13223e;
+  --glass-light: #1e3154;
+  --glass-bar: #94b8f214;
+  --glass-popup: #192946f5;
+  --glass-divider: #9abaf040;
+  --glass-selection: #6b97e342;
+  --glass-sent: #294c87ab;
+  --glass-received: #a6c0f01f;
+  --glass-shadow: 0 8px 24px #0308144a;
+  --glass-backdrop: #050c1a9c;
+  --glass-action: #93c0ff;
+  --glass-action-hover: #b4d4ff;
+  --surface: #9dbef519;
+  --border: #9ebcf039;
+  --hover: #90b4f22b;
+  --muted: #aec2df;
+  --accent: #9cc6ff;
+  --outline: #7eb2ff;
+}
+
+.workspace[data-theme] {
+  --glass-theme-transition: color 160ms ease, --glass-base 160ms ease, --glass-light 160ms ease, --glass-tint 160ms ease;
+  color: var(--glass-text);
+  background-color: var(--glass-base);
+  background-image: radial-gradient(ellipse at 4% 0%, var(--glass-light), transparent 65%),
+    linear-gradient(148deg, transparent 25%, var(--glass-tint) 65%, var(--glass-base));
+  transition: var(--glass-theme-transition);
+}
+.workspace .topbar {
+  color: inherit;
+  background: var(--glass-bar);
+  box-shadow: inset 0 -1px var(--border);
+}
+.workspace-brand { display: flex; align-items: center; gap: .55rem; flex: none; }
+.workspace .topbar .search { color: var(--muted); background: var(--surface); }
+.workspace .topbar .search input { color: var(--glass-text); }
+.workspace .topbar .search input::placeholder { color: var(--muted); opacity: 1; }
+.workspace .rail-toggle {
+  display: none;
+  position: relative;
+  padding: .45rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.workspace .rail-toggle:hover { background: var(--hover); }
+.workspace .rail-toggle .rail-count { top: -.18rem; right: -.45rem; }
+.workspace > .rail { min-width: 0; border: 0; background: transparent; }
+.workspace .rail a.active { box-shadow: none; background: var(--glass-selection); }
+.workspace .inbox-list { border: 0; background: transparent; }
+.workspace .thread, .workspace .thread-welcome { background: var(--glass-bar); }
+.workspace .thread-header, .workspace .composer { background: transparent; }
+.workspace .inbox-list > input { background: var(--surface); }
+.workspace .thread .message-main { background: var(--glass-received); border-color: var(--message-priority-border, var(--border)); }
+.workspace[data-theme] .thread .sent-message .message-main { background: var(--glass-sent); border-color: var(--message-priority-border, var(--border)); }
+
+.workspace .chat-row { background: var(--surface); }
+.workspace .chat-row > a { background: transparent; }
+.workspace .chat-row:has([aria-current]) { background: var(--glass-selection); }
+.workspace .chat-row > a[aria-current] { background: transparent; box-shadow: none; }
+.workspace .chat-row:hover:not(:has([aria-current])), .workspace .chat-row.unread-chat:not(:has([aria-current])) { background: var(--hover); }
+.workspace .conversation-list a:hover { background: transparent; }
+.workspace .chat-row .pill, .workspace .rail-count { background: #b51b36; color: white; }
+.workspace .chat-filters [aria-pressed="true"] { background: var(--glass-selection); border-color: var(--border); }
+.workspace .reaction-badge { background: var(--glass-popup); }
+.workspace .reaction-badge:hover { background: var(--glass-received); }
+.workspace .primary { background: var(--glass-action); border-color: var(--glass-action); color: #fff; }
+.workspace[data-theme="dark"] .primary { color: #0b1b38; }
+.workspace .primary:hover { background: var(--glass-action-hover); border-color: var(--glass-action-hover); }
+
+.workspace .profile-menu, .workspace .menu-items, .workspace .mention-options,
+.workspace .mobile-links, .workspace .mobile-panel,
+.workspace .composer-controls .emoji-picker > div, .workspace dialog,
+body:has(.workspace[data-theme]) > .floating-message-menu {
+  background: var(--glass-popup);
+  border-color: var(--border);
+  color: var(--glass-text);
+  box-shadow: var(--glass-shadow);
+}
+.workspace dialog::backdrop { background: var(--glass-backdrop); }
+.workspace .notification-banner { background: var(--glass-selection); color: var(--glass-text); }
+.workspace .notification-banner-actions :is(button, a) { border-color: var(--border); }
+.workspace .notification-banner-actions :is(button, a):hover { background: var(--hover); }
+.workspace .notification-banner-actions .notification-enable { background: var(--glass-popup); color: var(--glass-text); }
+.workspace .call-stage {
+  background: linear-gradient(145deg, #1b2f52f5, #0f1d38f5);
+  --surface: #9dbef519;
+  --hover: #8eb3f22b;
+  --border: #94b6f03e;
+  --glass-action: #93c0ff;
+  --glass-action-hover: #b4d4ff;
+}
+.workspace .call-stage .primary { color: #0b1b38; }
+
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .workspace, body:has(.workspace) > .floating-message-menu { --glass-popup: #f5f8fedf; }
+  .workspace[data-theme="dark"], body:has(.workspace[data-theme="dark"]) > .floating-message-menu { --glass-popup: #1a2b4ae8; }
+  .workspace .topbar, .workspace .profile-menu, .workspace .menu-items, .workspace .mention-options,
+  .workspace .mobile-links, .workspace .mobile-panel,
+  .workspace .composer-controls .emoji-picker > div, .workspace dialog,
+  body:has(.workspace) > .floating-message-menu {
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+
+@media (min-width: 701px) {
+  .workspace[data-theme] {
+    grid-template-columns: 5.25rem minmax(0, 1fr);
+    transition: grid-template-columns 300ms ease, var(--glass-theme-transition);
+  }
+  .workspace[data-rail-hidden="true"] { grid-template-columns: 0 minmax(0, 1fr); }
+  .workspace > .rail { padding-inline: 0; overflow: hidden auto; }
+  .workspace[data-rail-hidden="true"] > .rail { overflow: hidden; }
+  .workspace > .rail a { width: 4.55rem; margin-inline: .35rem; }
+  .workspace .rail-toggle { display: inline-flex; align-items: center; justify-content: center; }
+  .workspace .inbox-list { border-inline-end: 1px solid var(--glass-divider); }
+}

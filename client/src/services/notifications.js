@@ -167,7 +167,7 @@ export async function showDesktop(title, options, { suppressWhileViewing = false
   notificationDiagnostic('permission', { permission })
   if (permission !== 'granted') throw new DOMException('Browser notification permission is required', 'NotAllowedError')
   const registration = await worker()
-  const wire = { ...options, icon: new URL('/unison.svg', location.origin).href }
+  const wire = { ...options, icon: new URL('/unison-180.png', location.origin).href }
   if (registration?.active) {
     try {
       const state = await askWorker(registration.active, {
