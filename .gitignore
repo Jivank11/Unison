@@ -2,14 +2,25 @@
 node_modules/
 dist/
 coverage/
-test-results/
+.cache/
 .vite/
+playwright-report/
+test-results/
 *.log
+
+# Local services and hosting state
+.unison-local/
+.vercel/
 
 # Secrets and local credentials
 .env
 .env.*
 !.env.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Workstation and editor metadata
 .DS_Store

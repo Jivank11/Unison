@@ -65,7 +65,6 @@ export function Chat() {
   const current = detail.data ? { ...summary, ...detail.data, unread: summary?.unread } : summary
   const matched = list.filter((item) => conversationTitle(item, user.id).toLowerCase().includes(search.trim().toLowerCase()))
 
-  useEvent('connect', conversations.reload)
   useEvent('conversation', (event) => {
     conversations.reload()
     detail.reload()
@@ -272,7 +271,6 @@ function Thread({ id, current, user, refresh }) {
     })
   }
 
-  useEvent('connect', result.reload)
   useEvent('message', (payload) => {
     if (payload.id !== id) return
     result.reload()

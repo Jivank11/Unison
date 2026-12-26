@@ -31,8 +31,13 @@ export function useLoad(path) {
     return () => window.removeEventListener('online', reload)
   }, [path, result.error, reload])
 
-  useEvent('connect', () => {
-    if (path) reload()
+  const refreshRetainedData = useCallback(() => {
+    if (path && /^\/(retention|conversations|files|activity|search|meetings)(?:\/|\?|$)/.test(path)) reload()
+  }, [path, reload])
+  useEvent('retention', refreshRetainedData)
+  useEvent('connect', refreshRetainedData)
+  useEvent('conversation', (event) => {
+    if (path && /^\/(files|search)(?:\?|$)/.test(path) && (event.removed || event.clearedAt)) reload()
   })
 
   return {

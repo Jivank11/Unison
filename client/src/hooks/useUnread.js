@@ -10,7 +10,6 @@ export function useUnread() {
   useEvent('read', unread.reload)
   useEvent('team', unread.reload)
   useEvent('conversation', unread.reload)
-  useEvent('connect', unread.reload)
   const count = unread.data?.total || 0
   useEffect(() => {
     const icon = document.getElementById('unison-favicon')

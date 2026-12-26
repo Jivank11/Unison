@@ -13,12 +13,14 @@
     "dev:server": "npm run dev -w server",
     "build": "npm run build -w client",
     "lint": "eslint client server",
-    "test": "npm test -w server"
+    "test": "npm test -w server",
+    "test:browser": "node --test server/browser/workspace.js server/browser/notifications.js server/browser/startup.js server/browser/teams.js server/browser/independent-channels.js server/browser/message-priority.js server/browser/reactions.js server/browser/user-names.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "eslint": "^9.39.0",
     "eslint-plugin-react": "^7.37.5",
-    "globals": "^16.5.0"
+    "globals": "^16.5.0",
+    "playwright-core": "^1.66.1"
   }
 }

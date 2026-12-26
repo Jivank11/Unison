@@ -32,7 +32,6 @@ export function Workspace() {
   const search = useRef(null)
   useNotificationSound(user, location.pathname, navigate)
   useEvent('activity', activity.reload)
-  useEvent('connect', activity.reload)
   useEvent('meeting-reminder', (event) => {
     void act(() => true, event.title + ' starts soon')
   })
